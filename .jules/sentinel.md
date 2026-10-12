@@ -275,3 +275,7 @@ then read via `os.fdopen(fd)`. Without those POSIX flags, `fstat` still
 rejects non-regular files after open, but FIFO non-blocking and
 final-component symlink refusal need the flags.
 
+## 2025-05-06 - Unhandled subprocess timeout exception
+**Vulnerability:** The `run_shell_command` function in `repository_automation_common.py` did not handle `subprocess.TimeoutExpired`.
+**Learning:** External automation commands can hang indefinitely or timeout. Unhandled timeout exceptions during subprocess execution can leak stack traces and cause Denial of Service (DoS) by crashing the orchestrating script.
+**Prevention:** Always wrap `subprocess.run` calls (that use a `timeout` argument) with a `try-except subprocess.TimeoutExpired` block to securely fail and return a predefined error state or exit code (like 124).

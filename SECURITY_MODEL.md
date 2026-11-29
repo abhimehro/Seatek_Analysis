@@ -9,32 +9,43 @@ Analysis workbook and produces analysis outputs.
 ## Assets and trust boundaries
 
 Protect source readings, workbook integrity, reproducible analysis, local
-output directories, and repository and CI access. GitHub Actions runs tests
-and updates the changelog. Dependency installation trusts upstream R and
-Python package sources through `renv.lock` and the Python requirements files.
+output directories, and repository and CI access. Dependency installation
+trusts upstream R and Python package sources through `renv.lock` and the
+Python requirements files.
+
+## Observed input checks
+
+In R, `auto_detect_data_dir` checks that the data directory resolves inside
+the working directory. `validate_sensor_file` checks the `.txt` extension
+and enforces a 50 MiB size limit before parsing. `read_sensor_data` warns
+when fewer than 33 columns are present. In Series 27, `_load_and_validate_file`
+enforces the 50 MiB workbook limit, and `_get_safe_output_path` checks that
+generated correction paths stay inside the selected output directory.
 
 ## Security invariants
 
 Use these requirements when reviewing changes.
 
-- Validate input schemas and keep reads and writes within their intended data
-  directories.
+- Preserve path containment and file size limits. Check for required
+  columns, workbook sheets, and value types before analysis.
 - Write data-derived spreadsheet cells as data. If exports start accepting
   inputs from outside the trusted sources in [Assumptions](#assumptions),
-  make sure workbook and CSV readers interpret those inputs as data.
+  write imported strings as literal text in workbooks. Test that Excel
+  cells are stored as text and that the intended spreadsheet reader opens
+  CSV fields as text.
 - Restore R dependencies from the reviewed lockfile and review changes to
   Python requirements.
 
 ## GitHub Actions
 
-GitHub Actions is a separate trust boundary. Assume contributors can control
-pull request content and any comments or issue text they can submit. Authorize
-the actor and verify the source revision before a job can access secrets,
-write to a repository, or publish a release. Use scoped, step-local
-credentials and pin reviewed actions to full commit SHAs. Check existing
-action references when reviewing a workflow for compliance with this
-requirement. Treat PR and issue content as data when passing it to shells or
-AI tools.
+GitHub Actions runs [R tests](./.github/workflows/r-testthat.yml) and
+[generates the changelog](./.github/workflows/changelog.yml). Assume
+contributors can control pull request content and any comments or issue text
+they can submit. Authorize the actor and verify the source revision before a
+job can access secrets, write to a repository, or publish a release. Use
+scoped, step-local credentials and verify that action references in
+`.github/workflows/` use reviewed full commit SHAs. Treat PR and issue
+content as data when passing it to shells or AI tools.
 
 ## Assumptions
 

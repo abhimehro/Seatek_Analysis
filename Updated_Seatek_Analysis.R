@@ -155,7 +155,11 @@ execute_tasks_parallel <- function(tasks, task_func) {
       cores <- max(1L, as.integer(cores_detected) - 1L)
     }
     if (.Platform$OS.type == "unix") {
-      out_files <- parallel::mclapply(tasks, task_func, mc.cores = cores)
+      out_files <- parallel::mclapply(tasks, function(task) {
+        tryCatch(task_func(task), error = function(e) {
+          structure(conditionMessage(e), class = "try-error", condition = e)
+        })
+      }, mc.cores = cores)
     } else {
       cl <- parallel::makeCluster(cores) # nolint: object_usage_linter
       on.exit(parallel::stopCluster(cl), add = TRUE)

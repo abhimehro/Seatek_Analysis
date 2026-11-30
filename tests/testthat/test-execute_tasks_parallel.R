@@ -108,6 +108,39 @@ test_that("execute_tasks_parallel reports missing mclapply results by index", {
   )
 })
 
+test_that("execute_tasks_parallel reports mclapply errors per task", {
+  local_env <- new.env(parent = globalenv())
+  local_env$execute_tasks_parallel <- execute_tasks_parallel
+  local_env$.Platform <- .Platform
+  local_env$.Platform$OS.type <- "unix"
+  environment(local_env$execute_tasks_parallel) <- local_env
+
+  tasks <- list(
+    list(out_raw = "a.xlsx"),
+    list(out_raw = "b.xlsx"),
+    list(out_raw = "c.xlsx")
+  )
+  task_func <- function(task) {
+    if (task$out_raw == "b.xlsx") {
+      stop("disk full")
+    }
+    task$out_raw
+  }
+
+  testthat::with_mocked_bindings(
+    {
+      err <- expect_error(
+        local_env$execute_tasks_parallel(tasks, task_func),
+        "b.xlsx: disk full"
+      )
+      expect_match(conditionMessage(err), "1 of 3")
+      expect_false(grepl("a.xlsx|c.xlsx", conditionMessage(err)))
+    },
+    mclapply = function(X, FUN, ...) lapply(X, FUN), # nolint: object_name_linter
+    .package = "parallel"
+  )
+})
+
 test_that("execute_tasks_parallel executes gracefully on non-unix platforms", {
   # SECURITY: Avoid dynamic eval(parse(text=...)). Encapsulate the function in a local
   # environment that masks .Platform$OS.type safely without mutating global/base state.

@@ -33,8 +33,75 @@ from outlier_analysis_series27 import (
     apply_corrections,
     detect_outliers,
     parse_args,
+    prepare_outliers_df,
     secure_filename,
 )
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_prepare_outliers_df_real_year_pair_format():
+    outliers = pd.DataFrame(
+        {
+            "Year_Pair": [
+                "1996 (Y02) to 1995 (Y01)",
+                "2014 (Y20) to 2013 (Y19)",
+            ],
+            "Sensor": ["Sensor 01", "Sensor 12"],
+            "Difference": [0.5, -0.2],
+        }
+    )
+
+    result = prepare_outliers_df(outliers)
+
+    assert len(result) == 2
+    assert result["next_year"].tolist() == [1996, 2014]
+    assert result["sheet"].tolist() == ["Raw Data 1996", "Raw Data 2014"]
+    assert result["Sensor"].tolist() == [1, 12]
+    assert result["Difference"].tolist() == [0.5, -0.2]
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_prepare_outliers_df_rejects_malformed_year_pair(caplog):
+    outliers = pd.DataFrame(
+        {
+            "Year_Pair": ["1996 (Y02) to 1995 (Y01)", "1996 to"],
+            "Sensor": ["Sensor 01", "Sensor 02"],
+            "Difference": [0.5, 0.2],
+        }
+    )
+
+    with pytest.raises(ValueError, match="1 of 2"):
+        prepare_outliers_df(outliers)
+
+    assert "1 of 2" in caplog.text
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_prepare_outliers_df_rejects_legacy_year_pair_format():
+    outliers = pd.DataFrame(
+        {
+            "Year_Pair": ["1996-1995"],
+            "Sensor": ["Sensor 01"],
+            "Difference": [0.5],
+        }
+    )
+
+    with pytest.raises(ValueError, match="1 of 1"):
+        prepare_outliers_df(outliers)
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_prepare_outliers_df_empty_input():
+    result = prepare_outliers_df(pd.DataFrame())
+
+    assert result.empty
+    assert result.columns.tolist() == [
+        "Year_Pair",
+        "Sensor",
+        "Difference",
+        "next_year",
+        "sheet",
+    ]
 
 
 @pytest.mark.skipif(
@@ -211,9 +278,9 @@ def test_apply_corrections_path_traversal(tmp_path):
         assert "outside_traversal_target" in filename
 
         # Defense-in-depth: resolved path must remain within output_dir
-        assert os.path.realpath(out_file).startswith(
-            os.path.realpath(output_dir)
-        ), f"Output path {out_file} escapes {output_dir}"
+        assert os.path.realpath(out_file).startswith(os.path.realpath(output_dir)), (
+            f"Output path {out_file} escapes {output_dir}"
+        )
 
         # The corrections summary should also reference the safe path
         assert not result.empty
@@ -383,7 +450,13 @@ def test_safe_path_symlink(tmp_path):
 
 def test_parse_args_invalid_method():
     # Test parse_args exits when invalid choice for -m is provided
-    test_args = ["outlier_analysis_series27.py", "-i", "data.xlsx", "-m", "invalid_method"]
+    test_args = [
+        "outlier_analysis_series27.py",
+        "-i",
+        "data.xlsx",
+        "-m",
+        "invalid_method",
+    ]
     with patch.object(sys, "argv", test_args):
         with pytest.raises(SystemExit) as exc_info:
             parse_args()

@@ -84,6 +84,10 @@ YEAR_PAIR_PATTERN = re.compile(
 )
 
 
+class YearPairParseError(ValueError):
+    """Raised when Year_Pair values do not match '<year> (Yxx) to <year> (Yxx)'."""
+
+
 def secure_filename(filename: str) -> str:
     """Sanitize a string to be used as a safe filename.
 
@@ -142,7 +146,7 @@ def _report_unparsed_year_pairs(year_pairs, valid_mask):
         f"Year_Pair values; examples: {examples}"
     )
     LOGGER.error(message)
-    raise ValueError(message)
+    raise YearPairParseError(message)
 
 
 def prepare_outliers_df(outliers):
@@ -425,7 +429,7 @@ def main():
     # Group outliers by target sheet to batch Excel I/O and prevent overriding corrections
     try:
         outliers_df = prepare_outliers_df(outliers)
-    except ValueError:
+    except YearPairParseError:
         sys.exit(1)
 
     # Apply corrections and write to disk

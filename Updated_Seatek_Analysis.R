@@ -47,7 +47,18 @@ library(openxlsx)
 
 # Backward-compatible alias for older tests/helpers that inspect `log_file`.
 # Prefer get_seatek_log_file() / set_seatek_log_file() for new code.
-log_file <- get_seatek_log_file()
+# Active binding keeps the alias from going stale when cwd/option/env change.
+makeActiveBinding(
+  "log_file",
+  function(value) {
+    if (missing(value)) {
+      get_seatek_log_file()
+    } else {
+      set_seatek_log_file(value)
+    }
+  },
+  env = environment()
+)
 
 # Utility: verify and normalize data directory path
 auto_detect_data_dir <- function(data_dir) {
@@ -779,10 +790,8 @@ run_pipeline <- function(data_dir = NULL,
   if (!is.null(log_file)) {
     set_seatek_log_file(log_file)
   }
-  # Keep legacy `log_file` binding in sync when present in the script env.
-  if (exists("log_file", inherits = TRUE)) {
-    assign("log_file", get_seatek_log_file(), inherits = TRUE)
-  }
+  # ActiveBinding log_file already tracks get_seatek_log_file() live.
+  # Only refresh plain legacy aliases to avoid setter recursion.
 
   if (isTRUE(reset_log)) {
     reset_seatek_log()

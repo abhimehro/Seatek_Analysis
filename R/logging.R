@@ -31,8 +31,11 @@ get_seatek_log_file <- function() {
 
 #' Set the active Seatek log file path for this session.
 #'
+#' Also refreshes any legacy `log_file` binding in the caller/script
+#' environment so it cannot drift from `get_seatek_log_file()`.
+#'
 #' @param path Character scalar path, or NULL to clear the override.
-#' @return Invisible path.
+#' @return Invisible resolved path.
 set_seatek_log_file <- function(path) {
   if (is.null(path)) {
     .seatek_log_state$path <- NULL
@@ -40,7 +43,32 @@ set_seatek_log_file <- function(path) {
     stopifnot(is.character(path), length(path) == 1L, nzchar(path))
     .seatek_log_state$path <- path
   }
-  invisible(path)
+
+  resolved <- get_seatek_log_file()
+  # Refresh plain legacy aliases only. Active bindings already resolve live;
+  # assigning into them would recurse through this setter.
+  .seatek_sync_plain_log_file_alias(resolved)
+  invisible(resolved)
+}
+
+.seatek_sync_plain_log_file_alias <- function(resolved) {
+  env <- parent.frame(2L)
+  visited <- new.env(parent = emptyenv())
+  while (!identical(env, emptyenv())) {
+    key <- format(env)
+    if (exists(key, envir = visited, inherits = FALSE)) {
+      break
+    }
+    assign(key, TRUE, envir = visited)
+
+    if (exists("log_file", envir = env, inherits = FALSE) &&
+      !bindingIsActive("log_file", env)) {
+      assign("log_file", resolved, envir = env)
+      break
+    }
+    env <- parent.env(env)
+  }
+  invisible(NULL)
 }
 
 #' Delete an existing log file so a new run starts clean.

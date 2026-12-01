@@ -49,6 +49,16 @@ ensure_seatek_packages <- function(packages = SEATEK_RUNTIME_PACKAGES,
   }
 
   # SECURITY: HTTPS repos only to reduce MITM risk during explicit installs.
+  if (!is.character(repos) || length(repos) < 1L || any(!nzchar(repos))) {
+    stop("`repos` must be a non-empty character vector.", call. = FALSE)
+  }
+  if (any(!startsWith(tolower(repos), "https://"))) {
+    stop(
+      "`repos` must use HTTPS (https://...) to reduce MITM risk.",
+      call. = FALSE
+    )
+  }
+
   for (pkg in missing) {
     install.packages(pkg, repos = repos)
   }

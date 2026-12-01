@@ -25,6 +25,15 @@ library(testthat)
 
   unlockBinding(install_fn, utils_env)
   original_install <- get(install_fn, envir = utils_env)
+  # Register restore before mutating so mid-stub errors cannot leak.
+  on.exit(
+    {
+      unlockBinding(install_fn, utils_env)
+      assign(install_fn, original_install, envir = utils_env)
+      lockBinding(install_fn, utils_env)
+    },
+    add = TRUE
+  )
   assign(
     install_fn,
     function(...) {
@@ -34,15 +43,6 @@ library(testthat)
     envir = utils_env
   )
   lockBinding(install_fn, utils_env)
-
-  on.exit(
-    {
-      unlockBinding(install_fn, utils_env)
-      assign(install_fn, original_install, envir = utils_env)
-      lockBinding(install_fn, utils_env)
-    },
-    add = TRUE
-  )
 
   force(expr)
   install_calls
@@ -59,6 +59,23 @@ test_that("ensure_seatek_packages fails closed without installing", {
         install = FALSE
       ),
       "Missing required R packages"
+    )
+  })
+  expect_equal(install_calls, 0L)
+})
+
+test_that("ensure_seatek_packages rejects non-HTTPS repos when installing", {
+  local_env <- new.env(parent = globalenv())
+  sys.source(.seatek_repo_file("R", "ensure_packages.R"), envir = local_env)
+
+  install_calls <- .seatek_with_install_stub({
+    expect_error(
+      local_env$ensure_seatek_packages(
+        packages = "definitely_missing_seatek_pkg_xyz",
+        install = TRUE,
+        repos = "http://cloud.r-project.org"
+      ),
+      "must use HTTPS"
     )
   })
   expect_equal(install_calls, 0L)

@@ -17,42 +17,50 @@ library(testthat)
   file.path(dirname(.seatek_repo_script()), ...)
 }
 
-test_that("ensure_seatek_packages fails closed without installing", {
-  local_env <- new.env(parent = globalenv())
-  sys.source(.seatek_repo_file("R", "ensure_packages.R"), envir = local_env)
-
+.seatek_with_install_stub <- function(expr) {
+  install_fn <- "install.packages"
+  utils_pkg <- "package:utils"
+  utils_env <- as.environment(utils_pkg)
   install_calls <- 0L
-  unlockBinding("install.packages", as.environment("package:utils"))
-  original_install <- get("install.packages", envir = as.environment("package:utils"))
+
+  unlockBinding(install_fn, utils_env)
+  original_install <- get(install_fn, envir = utils_env)
   assign(
-    "install.packages",
+    install_fn,
     function(...) {
       install_calls <<- install_calls + 1L
       invisible(NULL)
     },
-    envir = as.environment("package:utils")
+    envir = utils_env
   )
-  lockBinding("install.packages", as.environment("package:utils"))
+  lockBinding(install_fn, utils_env)
+
   on.exit(
     {
-      unlockBinding("install.packages", as.environment("package:utils"))
-      assign(
-        "install.packages",
-        original_install,
-        envir = as.environment("package:utils")
-      )
-      lockBinding("install.packages", as.environment("package:utils"))
+      unlockBinding(install_fn, utils_env)
+      assign(install_fn, original_install, envir = utils_env)
+      lockBinding(install_fn, utils_env)
     },
     add = TRUE
   )
 
-  expect_error(
-    local_env$ensure_seatek_packages(
-      packages = "definitely_missing_seatek_pkg_xyz",
-      install = FALSE
-    ),
-    "Missing required R packages"
-  )
+  force(expr)
+  install_calls
+}
+
+test_that("ensure_seatek_packages fails closed without installing", {
+  local_env <- new.env(parent = globalenv())
+  sys.source(.seatek_repo_file("R", "ensure_packages.R"), envir = local_env)
+
+  install_calls <- .seatek_with_install_stub({
+    expect_error(
+      local_env$ensure_seatek_packages(
+        packages = "definitely_missing_seatek_pkg_xyz",
+        install = FALSE
+      ),
+      "Missing required R packages"
+    )
+  })
   expect_equal(install_calls, 0L)
 })
 
@@ -65,6 +73,7 @@ test_that("main analysis script does not auto-install packages", {
 
 test_that("sourcing Updated_Seatek_Analysis.R does not mutate existing logs", {
   script_path <- .seatek_repo_script()
+  log_env_var <- "SEATEK_LOG_FILE"
 
   temp_dir <- tempfile("seatek_source_safe_")
   dir.create(temp_dir)
@@ -78,16 +87,16 @@ test_that("sourcing Updated_Seatek_Analysis.R does not mutate existing logs", {
   on.exit(setwd(old_wd), add = TRUE)
 
   old_opt <- getOption("seatek.log_file", default = NULL)
-  old_env <- Sys.getenv("SEATEK_LOG_FILE", unset = NA_character_)
+  old_env <- Sys.getenv(log_env_var, unset = NA_character_)
   options(seatek.log_file = NULL)
-  Sys.unsetenv("SEATEK_LOG_FILE")
+  Sys.unsetenv(log_env_var)
   on.exit(
     {
       options(seatek.log_file = old_opt)
       if (is.na(old_env)) {
-        Sys.unsetenv("SEATEK_LOG_FILE")
+        Sys.unsetenv(log_env_var)
       } else {
-        Sys.setenv(SEATEK_LOG_FILE = old_env)
+        do.call(Sys.setenv, setNames(list(old_env), log_env_var))
       }
     },
     add = TRUE

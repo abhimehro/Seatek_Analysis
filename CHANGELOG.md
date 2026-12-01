@@ -318,6 +318,7 @@
 
 **Merged pull requests:**
 
+- test: parse scientific-reference expected.json in R fixtures [\#1223](https://github.com/abhimehro/Seatek_Analysis/pull/1223) ([abhimehro](https://github.com/abhimehro))
 - test: add coordinated scientific reference fixtures \(v1.0.0\) [\#1222](https://github.com/abhimehro/Seatek_Analysis/pull/1222) ([abhimehro](https://github.com/abhimehro))
 - fix: eliminate R analysis source-time side effects [\#1221](https://github.com/abhimehro/Seatek_Analysis/pull/1221) ([abhimehro](https://github.com/abhimehro))
 - fix\(parallel\): fail on mclapply try-error/NULL worker results [\#1217](https://github.com/abhimehro/Seatek_Analysis/pull/1217) ([abhimehro](https://github.com/abhimehro))

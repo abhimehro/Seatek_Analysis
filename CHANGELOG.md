@@ -318,6 +318,7 @@
 
 **Merged pull requests:**
 
+- test: add coordinated scientific reference fixtures \(v1.0.0\) [\#1222](https://github.com/abhimehro/Seatek_Analysis/pull/1222) ([abhimehro](https://github.com/abhimehro))
 - fix: eliminate R analysis source-time side effects [\#1221](https://github.com/abhimehro/Seatek_Analysis/pull/1221) ([abhimehro](https://github.com/abhimehro))
 - fix\(parallel\): fail on mclapply try-error/NULL worker results [\#1217](https://github.com/abhimehro/Seatek_Analysis/pull/1217) ([abhimehro](https://github.com/abhimehro))
 - fix: age merged branches by commit time, not pathspec [\#1203](https://github.com/abhimehro/Seatek_Analysis/pull/1203) ([cursor[bot]](https://github.com/apps/cursor))

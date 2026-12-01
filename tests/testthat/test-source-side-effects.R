@@ -17,33 +17,17 @@ library(testthat)
   file.path(dirname(.seatek_repo_script()), ...)
 }
 
+# Prefer testthat's scoped mock over unlockBinding on package:utils so a
+# mid-test crash cannot leave a process-wide no-op install.packages.
 .seatek_with_install_stub <- function(expr) {
-  install_fn <- "install.packages"
-  utils_pkg <- "package:utils"
-  utils_env <- as.environment(utils_pkg)
   install_calls <- 0L
-
-  unlockBinding(install_fn, utils_env)
-  original_install <- get(install_fn, envir = utils_env)
-  # Register restore before mutating so mid-stub errors cannot leak.
-  on.exit(
-    {
-      unlockBinding(install_fn, utils_env)
-      assign(install_fn, original_install, envir = utils_env)
-      lockBinding(install_fn, utils_env)
-    },
-    add = TRUE
-  )
-  assign(
-    install_fn,
-    function(...) {
+  local_mocked_bindings(
+    install.packages = function(...) {
       install_calls <<- install_calls + 1L
       invisible(NULL)
     },
-    envir = utils_env
+    .package = "utils"
   )
-  lockBinding(install_fn, utils_env)
-
   force(expr)
   install_calls
 }
@@ -84,6 +68,7 @@ test_that("ensure_seatek_packages rejects non-HTTPS repos when installing", {
 test_that("main analysis script does not auto-install packages", {
   lines <- readLines(.seatek_repo_script())
   # Strip full-line comments before asserting.
+  # NOTE: this regex can miss `#` inside strings; sufficient for this guard.
   code_lines <- sub("#.*$", "", lines)
   expect_false(any(grepl("install\\.packages\\s*\\(", code_lines)))
 })

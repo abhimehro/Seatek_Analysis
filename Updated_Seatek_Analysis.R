@@ -1,6 +1,6 @@
 # Complete Updated Seatek Analysis Script
 # Author: Abhi Mehrotra
-# Last Updated: 2025-05-06
+# Last Updated: 2026-03-01
 
 # This script processes Seatek sensor data to analyze riverbed changes
 # over time.
@@ -8,25 +8,46 @@
 # exports each to Excel,
 # computes summary metrics (first 10, last 5, full, within_diff),
 # and generates a combined summary workbook.
+#
+# Source-time contract:
+# - Loads R/ensure_packages.R and R/logging.R
+# - Checks packages without installing them
+# - Does not create, truncate, or delete log files
+# - Does not run the pipeline unless executed as the main script
 
-# Load required packages (install if missing)
-required_packages <- c("data.table", "openxlsx")
-for (pkg in required_packages) {
-  if (!requireNamespace(pkg, quietly = TRUE)) {
-    # Use HTTPS to prevent MITM attacks
-    install.packages(pkg, repos = "https://cloud.r-project.org")
+# Resolve this script's directory whether sourced or run via Rscript.
+.seatek_script_dir <- local({
+  for (i in seq_len(sys.nframe())) {
+    ofile <- sys.frame(i)$ofile
+    if (!is.null(ofile)) {
+      return(dirname(normalizePath(ofile)))
+    }
   }
-}
+  args <- commandArgs(trailingOnly = FALSE)
+  file_arg <- grep("^--file=", args, value = TRUE)
+  if (length(file_arg) == 1L) {
+    return(dirname(normalizePath(sub("^--file=", "", file_arg))))
+  }
+  getwd()
+})
 
+sys.source(
+  file.path(.seatek_script_dir, "R", "ensure_packages.R"),
+  envir = environment()
+)
+sys.source(
+  file.path(.seatek_script_dir, "R", "logging.R"),
+  envir = environment()
+)
+
+# Fail closed if runtime packages are missing; never install on source.
+ensure_seatek_packages(install = FALSE)
 library(data.table)
 library(openxlsx)
 
-# Log all warnings, errors, and messages to a file for diagnostics
-log_file <- file.path(getwd(), "processing_warnings.log")
-if (file.exists(log_file)) file.remove(log_file)
-log_handler <- function(type, msg) {
-  cat(sprintf("[%s] %s\n", type, msg), file = log_file, append = TRUE)
-}
+# Backward-compatible alias for older tests/helpers that inspect `log_file`.
+# Prefer get_seatek_log_file() / set_seatek_log_file() for new code.
+log_file <- get_seatek_log_file()
 
 # Utility: verify and normalize data directory path
 auto_detect_data_dir <- function(data_dir) {
@@ -683,8 +704,20 @@ dump_summary_excel <- function(results, output_file, highlight_top_n = 5) {
   cat("\n✅ Summary workbook complete.\n")
 }
 
-resolve_pipeline_data_dir <- function() {
-  data_dir <- file.path(getwd(), "Data")
+resolve_pipeline_data_dir <- function(data_dir = NULL) {
+  if (is.null(data_dir) || !nzchar(data_dir)) {
+    data_dir <- getOption("seatek.data_dir", default = NULL)
+  }
+  if (is.null(data_dir) || !nzchar(data_dir)) {
+    env_dir <- Sys.getenv("SEATEK_DATA_DIR", unset = "")
+    if (nzchar(env_dir)) {
+      data_dir <- env_dir
+    }
+  }
+  if (is.null(data_dir) || !nzchar(data_dir)) {
+    data_dir <- file.path(getwd(), "Data")
+  }
+
   message(sprintf("Running main(). Data directory: %s", data_dir))
   if (!dir.exists(data_dir)) {
     stop(sprintf("Data directory does not exist: %s", data_dir))
@@ -692,9 +725,10 @@ resolve_pipeline_data_dir <- function() {
   normalizePath(data_dir)
 }
 
-execute_pipeline <- function(data_dir) {
+execute_pipeline <- function(data_dir,
+                             summary_filename = "Seatek_Summary.xlsx") {
   results <- process_all_data(data_dir)
-  summary_out <- file.path(data_dir, "Seatek_Summary.xlsx")
+  summary_out <- file.path(data_dir, summary_filename)
   dump_summary_excel(results, summary_out)
   message("Processing complete.")
   cat(sprintf("\n🎉 Pipeline finished! Output saved to: %s\n", summary_out))
@@ -717,8 +751,9 @@ handle_pipeline_error <- function(e) {
   }
   if (interactive()) {
     message(sprintf(
-      "An error occurred: %s. Check 'processing_warnings.log' for details.",
-      error_message
+      "An error occurred: %s. Check '%s' for details.",
+      error_message,
+      get_seatek_log_file()
     ))
   }
 }
@@ -731,11 +766,32 @@ handle_pipeline_message <- function(m) {
 #' Run Pipeline
 #'
 #' Executes the main data processing pipeline with error handling.
-run_pipeline <- function() {
+#' Log reset and package installs are explicit; sourcing this file is safe.
+#'
+#' @param data_dir Optional data directory override.
+#' @param log_file Optional log path override (also via option/env).
+#' @param reset_log When TRUE, delete the log file at pipeline start only.
+#' @param summary_filename Summary workbook filename inside `data_dir`.
+run_pipeline <- function(data_dir = NULL,
+                         log_file = NULL,
+                         reset_log = TRUE,
+                         summary_filename = "Seatek_Summary.xlsx") {
+  if (!is.null(log_file)) {
+    set_seatek_log_file(log_file)
+  }
+  # Keep legacy `log_file` binding in sync when present in the script env.
+  if (exists("log_file", inherits = TRUE)) {
+    assign("log_file", get_seatek_log_file(), inherits = TRUE)
+  }
+
+  if (isTRUE(reset_log)) {
+    reset_seatek_log()
+  }
+
   withCallingHandlers(
     {
-      data_dir <- resolve_pipeline_data_dir()
-      execute_pipeline(data_dir)
+      resolved_dir <- resolve_pipeline_data_dir(data_dir)
+      execute_pipeline(resolved_dir, summary_filename = summary_filename)
     },
     warning = handle_pipeline_warning,
     error = handle_pipeline_error,
@@ -743,8 +799,9 @@ run_pipeline <- function() {
   )
 }
 
-# Main execution block
-if (sys.nframe() == 0 || interactive()) {
+# Main execution block: only when this file is the Rscript entry point.
+# Interactive `source()` loads functions without running the pipeline.
+if (sys.nframe() == 0) {
   cat("\n🌊 Seatek Analysis Pipeline 🌊\n=============================\n")
   run_pipeline()
 }

@@ -16,13 +16,52 @@
 # - Does not run the pipeline unless executed as the main script
 
 # Resolve this script's directory whether sourced or run via Rscript.
+# Prefer the innermost applicable source() frame so nested drivers that
+# source this file do not steal helper resolution. Relative ofile with
+# source(..., chdir = TRUE) must be joined to that frame's owd (original
+# working directory) before normalizePath — R keeps the pre-chdir path.
 .seatek_script_dir <- local({
-  for (i in seq_len(sys.nframe())) {
-    ofile <- sys.frame(i)$ofile
-    if (!is.null(ofile)) {
-      return(dirname(normalizePath(ofile)))
+  resolve_source_ofile <- function(frame) {
+    ofile <- tryCatch(frame$ofile, error = function(e) NULL)
+    if (is.null(ofile) || !is.character(ofile) ||
+      length(ofile) != 1L || !nzchar(ofile)) {
+      return(NULL)
+    }
+    path <- ofile
+    owd <- tryCatch(frame$owd, error = function(e) NULL)
+    if (!is.null(owd) && is.character(owd) &&
+      length(owd) == 1L && nzchar(owd) &&
+      !grepl("^(/|[A-Za-z]:[/\\\\])", ofile) &&
+      !startsWith(ofile, "~")) {
+      path <- file.path(owd, ofile)
+    }
+    tryCatch(
+      normalizePath(path, winslash = "/", mustWork = TRUE),
+      error = function(e) NULL
+    )
+  }
+
+  n <- sys.nframe()
+  if (n >= 1L) {
+    # Innermost first: highest frame index is the deepest source() call.
+    for (i in seq.int(n, 1L)) {
+      resolved <- resolve_source_ofile(sys.frame(i))
+      if (is.null(resolved)) {
+        next
+      }
+      dir <- dirname(resolved)
+      if (file.exists(file.path(dir, "R", "ensure_packages.R"))) {
+        return(dir)
+      }
+    }
+    for (i in seq.int(n, 1L)) {
+      resolved <- resolve_source_ofile(sys.frame(i))
+      if (!is.null(resolved)) {
+        return(dirname(resolved))
+      }
     }
   }
+
   args <- commandArgs(trailingOnly = FALSE)
   file_arg <- grep("^--file=", args, value = TRUE)
   if (length(file_arg) == 1L) {
@@ -31,13 +70,15 @@
   getwd()
 })
 
+.seatek_script_env <- environment()
+
 sys.source(
   file.path(.seatek_script_dir, "R", "ensure_packages.R"),
-  envir = environment()
+  envir = .seatek_script_env
 )
 sys.source(
   file.path(.seatek_script_dir, "R", "logging.R"),
-  envir = environment()
+  envir = .seatek_script_env
 )
 
 # Fail closed if runtime packages are missing; never install on source.
@@ -48,17 +89,27 @@ library(openxlsx)
 # Backward-compatible alias for older tests/helpers that inspect `log_file`.
 # Prefer get_seatek_log_file() / set_seatek_log_file() for new code.
 # Active binding keeps the alias from going stale when cwd/option/env change.
-makeActiveBinding(
-  "log_file",
-  function(value) {
-    if (missing(value)) {
-      get_seatek_log_file()
-    } else {
-      set_seatek_log_file(value)
-    }
-  },
-  env = environment()
-)
+if (exists(SEATEK_LOG_ALIAS, envir = .seatek_script_env, inherits = FALSE) &&
+  !bindingIsActive(SEATEK_LOG_ALIAS, .seatek_script_env)) {
+  # Drop a leftover plain binding from an older script revision so
+  # makeActiveBinding can install; do not touch the log file on disk.
+  rm(list = SEATEK_LOG_ALIAS, envir = .seatek_script_env)
+}
+if (!exists(SEATEK_LOG_ALIAS, envir = .seatek_script_env, inherits = FALSE) ||
+  !bindingIsActive(SEATEK_LOG_ALIAS, .seatek_script_env)) {
+  makeActiveBinding(
+    SEATEK_LOG_ALIAS,
+    function(value) {
+      if (missing(value)) {
+        get_seatek_log_file()
+      } else {
+        set_seatek_log_file(value)
+      }
+    },
+    env = .seatek_script_env
+  )
+}
+register_seatek_log_alias_env(.seatek_script_env)
 
 # Utility: verify and normalize data directory path
 auto_detect_data_dir <- function(data_dir) {
@@ -736,8 +787,53 @@ resolve_pipeline_data_dir <- function(data_dir = NULL) {
   normalizePath(data_dir)
 }
 
+#' Normalize and validate a summary workbook filename.
+#'
+#' Accepts case-insensitive `.xlsx` suffixes and rewrites them to lowercase
+#' so case-sensitive `sub("\\\\.xlsx$", ...)` exporters cannot collapse CSV
+#' destinations onto the workbook path.
+#'
+#' @param summary_filename Basename (or relative name) ending in `.xlsx`.
+#' @return Character scalar with a lowercase `.xlsx` suffix.
+normalize_summary_workbook_filename <- function(summary_filename) {
+  stopifnot(
+    is.character(summary_filename),
+    length(summary_filename) == 1L,
+    nzchar(summary_filename)
+  )
+  if (!grepl("\\.xlsx$", summary_filename, ignore.case = TRUE)) {
+    stop(
+      "summary_filename must end with .xlsx (case-insensitive)",
+      call. = FALSE
+    )
+  }
+  normalized <- sub(
+    "\\.xlsx$", ".xlsx", summary_filename,
+    ignore.case = TRUE
+  )
+  companions <- c(
+    sub("\\.xlsx$", ".csv", normalized),
+    sub("\\.xlsx$", "_robust.csv", normalized),
+    sub("\\.xlsx$", "_top_sensors.csv", normalized),
+    sub("\\.xlsx$", "_all.csv", normalized),
+    sub("\\.xlsx$", "_sufficient.csv", normalized)
+  )
+  destinations <- c(normalized, companions)
+  if (anyDuplicated(destinations) || any(companions == normalized)) {
+    stop(
+      paste(
+        "summary_filename must yield distinct CSV destinations",
+        "that differ from the workbook path"
+      ),
+      call. = FALSE
+    )
+  }
+  normalized
+}
+
 execute_pipeline <- function(data_dir,
                              summary_filename = "Seatek_Summary.xlsx") {
+  summary_filename <- normalize_summary_workbook_filename(summary_filename)
   results <- process_all_data(data_dir)
   summary_out <- file.path(data_dir, summary_filename)
   dump_summary_excel(results, summary_out)

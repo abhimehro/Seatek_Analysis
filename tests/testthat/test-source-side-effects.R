@@ -33,6 +33,22 @@ library(testthat)
 }
 
 test_that("ensure_seatek_packages fails closed without installing", {
+  old_allow <- Sys.getenv("SEATEK_ALLOW_INSTALL", unset = NA_character_)
+  Sys.unsetenv("SEATEK_ALLOW_INSTALL")
+  on.exit(
+    {
+      if (is.na(old_allow)) {
+        Sys.unsetenv("SEATEK_ALLOW_INSTALL")
+      } else {
+        do.call(
+          Sys.setenv,
+          setNames(list(old_allow), "SEATEK_ALLOW_INSTALL")
+        )
+      }
+    },
+    add = TRUE
+  )
+
   local_env <- new.env(parent = globalenv())
   sys.source(.seatek_repo_file("R", "ensure_packages.R"), envir = local_env)
 

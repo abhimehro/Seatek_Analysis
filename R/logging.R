@@ -1,8 +1,24 @@
 # Configurable logging for Seatek Analysis.
 # SECURITY: Sourcing this file must not create, truncate, or delete log files.
 
+SEATEK_LOG_ALIAS <- "log_file"
+
 .seatek_log_state <- new.env(parent = emptyenv())
 .seatek_log_state$path <- NULL
+.seatek_log_state$alias_env <- NULL
+
+#' Register the environment that may hold a legacy `log_file` alias.
+#'
+#' `set_seatek_log_file()` only refreshes a plain binding in this env.
+#' Active bindings already resolve live and are left alone.
+#'
+#' @param env Environment that owns the Seatek script aliases.
+#' @return Invisible `env`.
+register_seatek_log_alias_env <- function(env) {
+  stopifnot(is.environment(env))
+  .seatek_log_state$alias_env <- env
+  invisible(env)
+}
 
 #' Resolve the active Seatek log file path.
 #'
@@ -31,8 +47,8 @@ get_seatek_log_file <- function() {
 
 #' Set the active Seatek log file path for this session.
 #'
-#' Also refreshes any legacy `log_file` binding in the caller/script
-#' environment so it cannot drift from `get_seatek_log_file()`.
+#' Refreshes a registered plain `log_file` alias when present. Does not
+#' walk caller frames or overwrite unrelated bindings.
 #'
 #' @param path Character scalar path, or NULL to clear the override.
 #' @return Invisible resolved path.
@@ -45,30 +61,13 @@ set_seatek_log_file <- function(path) {
   }
 
   resolved <- get_seatek_log_file()
-  # Refresh plain legacy aliases only. Active bindings already resolve live;
-  # assigning into them would recurse through this setter.
-  .seatek_sync_plain_log_file_alias(resolved)
-  invisible(resolved)
-}
-
-.seatek_sync_plain_log_file_alias <- function(resolved) {
-  env <- parent.frame(2L)
-  visited <- new.env(parent = emptyenv())
-  while (!identical(env, emptyenv())) {
-    key <- format(env)
-    if (exists(key, envir = visited, inherits = FALSE)) {
-      break
-    }
-    assign(key, TRUE, envir = visited)
-
-    if (exists("log_file", envir = env, inherits = FALSE) &&
-      !bindingIsActive("log_file", env)) {
-      assign("log_file", resolved, envir = env)
-      break
-    }
-    env <- parent.env(env)
+  alias_env <- .seatek_log_state$alias_env
+  if (!is.null(alias_env) &&
+    exists(SEATEK_LOG_ALIAS, envir = alias_env, inherits = FALSE) &&
+    !bindingIsActive(SEATEK_LOG_ALIAS, alias_env)) {
+    assign(SEATEK_LOG_ALIAS, resolved, envir = alias_env)
   }
-  invisible(NULL)
+  invisible(resolved)
 }
 
 #' Delete an existing log file so a new run starts clean.
@@ -80,7 +79,10 @@ set_seatek_log_file <- function(path) {
 reset_seatek_log <- function(path = get_seatek_log_file()) {
   stopifnot(is.character(path), length(path) == 1L, nzchar(path))
   if (file.exists(path)) {
-    file.remove(path)
+    removed <- file.remove(path)
+    if (!isTRUE(removed)) {
+      stop(sprintf("Failed to remove log file: %s", path), call. = FALSE)
+    }
   }
   invisible(path)
 }

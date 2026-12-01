@@ -50,4 +50,23 @@ test_that("reset_seatek_log only deletes when explicitly called", {
 
   reset_seatek_log()
   expect_false(file.exists(temp_log))
+
+  # Absent path is a no-op success.
+  expect_error(reset_seatek_log(temp_log), NA)
+})
+
+test_that("set_seatek_log_file does not overwrite unrelated caller log_file", {
+  # Keep the Seatek alias in a child env so this frame's plain log_file
+  # is an unrelated caller binding, matching the CodeRabbit scenario.
+  # Use source() (not sys.source) so ofile resolves the analysis tree.
+  script_env <- new.env(parent = globalenv())
+  source("../../Updated_Seatek_Analysis.R", local = script_env)
+
+  log_file <- "caller-owned.log"
+  temp_log <- tempfile("alias_safe_", fileext = ".log")
+  on.exit(script_env$set_seatek_log_file(NULL), add = TRUE)
+
+  script_env$set_seatek_log_file(temp_log)
+  expect_identical(log_file, "caller-owned.log")
+  expect_identical(script_env$get_seatek_log_file(), temp_log)
 })

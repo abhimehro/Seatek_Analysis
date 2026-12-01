@@ -1,28 +1,20 @@
-# GPA-5: Eliminate R analysis source-time side effects
+# GPA-5 follow-up: CodeRabbit ASSERTIVE review on PR #1221
 
 ## Plan
 
-- [x] Index GitNexus; impact on `log_handler`, `run_pipeline`,
-      package bootstrap
-- [x] Extract deps check (no auto-install on source) into
-      `R/ensure_packages.R`
-- [x] Extract configurable logging into `R/logging.R`
-      (no delete on source)
-- [x] Refactor `Updated_Seatek_Analysis.R`: load modules, pure
-      functions, guarded entry
-- [x] Make `run_pipeline` accept configurable log/data/output
-      paths; reset log only at run
-- [x] Update existing log/pipeline tests for new API
-- [x] Add tests: sourcing analytical functions installs nothing
-      and does not mutate logs
-- [x] Run test suite; fix failures
-- [x] GitNexus detect-changes; commit; push; open draft PR
-- [x] Internal notes for coordinator if needed
+- [x] MAJOR: innermost source-frame `ofile` for helper resolution
+- [x] MAJOR: resolve relative `ofile` via source-frame `owd` (chdir)
+- [x] MAJOR: normalize/validate `summary_filename` CSV destinations
+- [x] MINOR: register Seatek alias env; drop parent.frame sync
+- [x] MINOR: remove ordinary `log_file` before makeActiveBinding
+- [x] MINOR: `reset_seatek_log` checks `file.remove`
+- [x] MINOR: unset `SEATEK_ALLOW_INSTALL` in fails-closed test
+- [x] Sonar: `log_file` literal constant in `R/logging.R`
+- [x] Defer Kilo file:// / format(env); pin testthat only if needed
+- [x] Run tests; detect-changes; commit; push; wait gates
 
-## Security notes
+## Deferred
 
-- Fail closed when packages missing
-  (point to `renv::restore()` / `requirements.R`)
-- Install only via explicit allow (`SEATEK_ALLOW_INSTALL=TRUE`)
-  or `requirements.R`
-- Log delete only on explicit pipeline start when reset requested
+- Kilo: allow `file://` repos in ensure_packages
+- Kilo: `format(env)` key collision (removed with parent.frame sync)
+- testthat >= 3.2 pin: renv.lock already has 3.3.2; no DESCRIPTION

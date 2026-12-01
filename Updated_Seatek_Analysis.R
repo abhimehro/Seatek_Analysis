@@ -244,11 +244,38 @@ execute_tasks_parallel <- function(tasks, task_func) {
       cores <- max(1L, as.integer(cores_detected) - 1L)
     }
     if (.Platform$OS.type == "unix") {
-      out_files <- parallel::mclapply(tasks, task_func, mc.cores = cores)
+      out_files <- parallel::mclapply(tasks, function(task) {
+        tryCatch(task_func(task), error = function(e) {
+          structure(conditionMessage(e), class = "try-error", condition = e)
+        })
+      }, mc.cores = cores)
     } else {
       cl <- parallel::makeCluster(cores) # nolint: object_usage_linter
       on.exit(parallel::stopCluster(cl), add = TRUE)
       out_files <- parallel::parLapply(cl, tasks, task_func)
+    }
+    failed <- vapply(out_files, function(x) {
+      is.null(x) || inherits(x, "try-error")
+    }, logical(1))
+    if (any(failed)) {
+      failed_idx <- which(failed)
+      details <- vapply(failed_idx, function(i) {
+        task <- tasks[[i]]
+        label <- if (is.list(task) && is.character(task$out_raw)) {
+          task$out_raw
+        } else {
+          sprintf("task %d", i)
+        }
+        reason <- if (is.null(out_files[[i]])) {
+          "no result returned"
+        } else {
+          trimws(as.character(out_files[[i]]))
+        }
+        sprintf("%s: %s", label, reason)
+      }, character(1))
+      stop(sprintf("%d of %d parallel task(s) failed:\n%s",
+             length(failed_idx), length(tasks), paste(details, collapse = "\n")
+           ), call. = FALSE)
     }
     out_files
   } else {

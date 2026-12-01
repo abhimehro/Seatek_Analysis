@@ -36,8 +36,11 @@
 - Daily QA & Agentic Review — 2026-11-01 [\#1119](https://github.com/abhimehro/Seatek_Analysis/issues/1119)
 - Daily QA & Agentic Review — 2026-10-31 [\#1081](https://github.com/abhimehro/Seatek_Analysis/issues/1081)
 - Daily QA & Agentic Review — 2026-10-30 [\#1079](https://github.com/abhimehro/Seatek_Analysis/issues/1079)
+- \[repo-automation\] Daily Status Report - 2026-10-30 [\#1078](https://github.com/abhimehro/Seatek_Analysis/issues/1078)
 - Daily QA & Agentic Review — 2026-10-29 [\#1077](https://github.com/abhimehro/Seatek_Analysis/issues/1077)
+- \[repo-automation\] Daily Status Report - 2026-10-29 [\#1076](https://github.com/abhimehro/Seatek_Analysis/issues/1076)
 - Daily QA & Agentic Review — 2026-10-28 [\#1075](https://github.com/abhimehro/Seatek_Analysis/issues/1075)
+- \[repo-automation\] Daily Status Report - 2026-10-28 [\#1074](https://github.com/abhimehro/Seatek_Analysis/issues/1074)
 - Daily QA & Agentic Review — 2026-10-27 [\#1073](https://github.com/abhimehro/Seatek_Analysis/issues/1073)
 - \[repo-automation\] Daily Status Report - 2026-10-27 [\#1069](https://github.com/abhimehro/Seatek_Analysis/issues/1069)
 - \[repo-automation\] Daily Status Report - 2026-10-26 [\#1067](https://github.com/abhimehro/Seatek_Analysis/issues/1067)
@@ -315,6 +318,8 @@
 
 **Merged pull requests:**
 
+- fix: eliminate R analysis source-time side effects [\#1221](https://github.com/abhimehro/Seatek_Analysis/pull/1221) ([abhimehro](https://github.com/abhimehro))
+- fix: age merged branches by commit time, not pathspec [\#1203](https://github.com/abhimehro/Seatek_Analysis/pull/1203) ([cursor[bot]](https://github.com/apps/cursor))
 - ⚡ Bolt: hoist write\_task to top level for parallel export \(recovers \#936\) [\#1164](https://github.com/abhimehro/Seatek_Analysis/pull/1164) ([abhimehro](https://github.com/abhimehro))
 - 🧪 test: expand unit test coverage for enforce\_result [\#1160](https://github.com/abhimehro/Seatek_Analysis/pull/1160) ([abhimehro](https://github.com/abhimehro))
 - 🧪 Add JSONDecodeError and comprehensive error tests for gh\_json [\#1157](https://github.com/abhimehro/Seatek_Analysis/pull/1157) ([abhimehro](https://github.com/abhimehro))

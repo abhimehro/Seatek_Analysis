@@ -2,16 +2,16 @@
 
 ## Plan
 
-- [ ] Index GitNexus; impact on `log_handler`, `run_pipeline`, package bootstrap
-- [ ] Extract deps check (no auto-install on source) into `R/ensure_packages.R`
-- [ ] Extract configurable logging into `R/logging.R` (no delete on source)
-- [ ] Refactor `Updated_Seatek_Analysis.R`: load modules, pure functions, guarded entry
-- [ ] Make `run_pipeline` accept configurable log/data/output paths; reset log only at run
-- [ ] Update existing log/pipeline tests for new API
-- [ ] Add tests: sourcing analytical functions installs nothing and does not mutate logs
-- [ ] Run test suite; fix failures
-- [ ] GitNexus detect-changes; commit; push; open draft PR
-- [ ] Internal notes for coordinator if needed
+- [x] Index GitNexus; impact on `log_handler`, `run_pipeline`, package bootstrap
+- [x] Extract deps check (no auto-install on source) into `R/ensure_packages.R`
+- [x] Extract configurable logging into `R/logging.R` (no delete on source)
+- [x] Refactor `Updated_Seatek_Analysis.R`: load modules, pure functions, guarded entry
+- [x] Make `run_pipeline` accept configurable log/data/output paths; reset log only at run
+- [x] Update existing log/pipeline tests for new API
+- [x] Add tests: sourcing analytical functions installs nothing and does not mutate logs
+- [x] Run test suite; fix failures
+- [x] GitNexus detect-changes; commit; push; open draft PR
+- [x] Internal notes for coordinator if needed
 
 ## Security notes
 

@@ -15,6 +15,14 @@ test_that("normalize_summary_workbook_filename rewrites case and rejects bad nam
     normalize_summary_workbook_filename("Report.csv"),
     "must end with \\.xlsx"
   )
+  expect_error(
+    normalize_summary_workbook_filename("../escaped.xlsx"),
+    "must be a basename"
+  )
+  expect_error(
+    normalize_summary_workbook_filename(file.path("nested", "out.xlsx")),
+    "must be a basename"
+  )
 })
 
 test_that("execute_pipeline uses normalized summary workbook basename", {

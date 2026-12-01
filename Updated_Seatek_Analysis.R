@@ -67,7 +67,13 @@
   if (length(file_arg) == 1L) {
     return(dirname(normalizePath(sub("^--file=", "", file_arg))))
   }
-  getwd()
+  stop(
+    paste(
+      "Unable to resolve Updated_Seatek_Analysis.R directory.",
+      "Source via source()/Rscript --file= so R/ helpers load correctly."
+    ),
+    call. = FALSE
+  )
 })
 
 .seatek_script_env <- environment()
@@ -801,6 +807,14 @@ normalize_summary_workbook_filename <- function(summary_filename) {
     length(summary_filename) == 1L,
     nzchar(summary_filename)
   )
+  # SECURITY: basename-only — reject ../ or nested paths that would write
+  # companion CSVs outside data_dir via file.path().
+  if (!identical(summary_filename, basename(summary_filename))) {
+    stop(
+      "summary_filename must be a basename (no directories or '..')",
+      call. = FALSE
+    )
+  }
   if (!grepl("\\.xlsx$", summary_filename, ignore.case = TRUE)) {
     stop(
       "summary_filename must end with .xlsx (case-insensitive)",

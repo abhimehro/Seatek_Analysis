@@ -27,12 +27,16 @@ sensor data. See `README.md` for full details.
 - R 4.3.3 is required (matches `renv.lock`). The `.devin/blueprint.yaml`
   installs it from Posit's r-builds CDN for Ubuntu 22.04 (jammy) under
   `/opt/R/4.3.3` and symlinks `R`/`Rscript` into `/usr/local/bin`.
-- System libraries `libgit2-dev`, `pandoc`, `libcurl4-openssl-dev`,
+- Before `renv::restore()`, the R test workflow
+  (`.github/workflows/r-testthat.yml`) installs `libcurl4-openssl-dev`,
   `libxml2-dev`, `libssl-dev`, `libfontconfig1-dev`, `libharfbuzz-dev`,
-  `libfribidi-dev`, and `libuv1-dev` must be installed before `renv::restore()`
-  succeeds. `libuv1-dev` in particular is required to build `fs` (and therefore
-  `testthat`/`lintr`); without it those package installs fail with
-  `fatal error: uv.h: No such file or directory`.
+  `libfribidi-dev`, `libuv1-dev`, `libzip-dev`, and `zlib1g-dev`. `libuv1-dev`
+  is required to build `fs` (and therefore `testthat`/`lintr`); without it
+  those package installs fail with `fatal error: uv.h: No such file or
+  directory`. `libzip-dev` and `zlib1g-dev` are required to build the locked
+  `zip` package from source. `setup.sh` also installs `libgit2-dev`, `pandoc`,
+  and `cmake`. The current `renv.lock` does not list `git2r`, and the CI job
+  does not install those three packages.
 - `renv::restore()` installs the exact packages recorded in `renv.lock`. The
   lockfile now contains `data.table`, `openxlsx`, `testthat`, `lintr`, and their
   transitive dependencies.
@@ -55,8 +59,9 @@ sensor data. See `README.md` for full details.
   caused by `data.table` non-standard evaluation.
 - When running in CI (e.g., GitHub Actions) with manual `install.packages()`,
   set `RENV_CONFIG_AUTOLOADER_ENABLED=FALSE` to prevent renv from interfering.
-- Some existing tests have pre-existing failures due to mismatched error message
-  patterns; these are not environment issues.
+- `run_tests.sh` runs the full `tests/testthat` tree. The `r-testthat`
+  workflow on `main` succeeded on 2026-11-27 (`d93a966`). A new failure there
+  is a regression, not an expected environment miss.
 - The Python venv at `Series_27/Analysis/venv/` is for the optional Series 27
   outlier analysis script only and is gitignored. Recreate it locally with
   **Python 3.11 or 3.12** (pinned `numpy==1.26.0` only ships wheels for those

@@ -246,6 +246,16 @@ is a regular file using `os.path.isfile()` or
 contents, especially in security wrappers designed to read untrusted files
 safely.
 
+## 2026-08-15 - [Path Traversal in Line Counter]
+
+**Vulnerability:** `_hotspot_line_count` did not verify that the
+resolved path stayed inside the repository workspace (`ROOT`).
+**Learning:** `open()` follows symlinks. Without an
+`os.path.realpath` bounds check, a symlink under the repo can point at
+`/etc/passwd` or an external `.env` and be read by the scanner.
+**Prevention:** Resolve with `os.path.realpath` and require
+`resolved.startswith(base_dir + os.sep)` (or equality) before opening.
+
 ## 2026-11-01 - [Unsafe Dynamic Code Execution in Tests via eval(parse())]
 
 **Vulnerability:** In `tests/testthat/test-execute_tasks_parallel.R`, tests mocked function behavior by deparsing function bodies into strings, performing string substitutions (`gsub`), and evaluating the resulting text using `eval(parse(text = ...))`. This anti-pattern can lead to code injection vulnerabilities, unpredictable test behavior, and dangerous precedents that risk leaking into production code.

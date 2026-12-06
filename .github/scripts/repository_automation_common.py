@@ -132,8 +132,7 @@ def load_config() -> dict[str, Any]:
     # success with zero commands and skips configured checks.
     if not CONFIG_PATH.is_file():
         raise ValueError(f"Config path is not a regular file: {CONFIG_PATH}")
-    # SECURITY: Enforce UTF-8 encoding to prevent UnicodeDecodeError DoS on
-    # non-UTF-8 systems.
+    # SECURITY: Explicit UTF-8 avoids UnicodeDecodeError DoS on non-UTF-8 locales.
     data = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
     return data.get("automation", {})
 
@@ -307,11 +306,18 @@ def write_result(
 
 
 def enforce_result(path_str: str) -> int:
-    path = Path(path_str)
+    # SECURITY: Contain CLI-supplied paths to OUTPUT_ROOT (CWE-22) before read.
+    path = Path(path_str).resolve()
+    output_root = OUTPUT_ROOT.resolve()
+    try:
+        path.relative_to(output_root)
+    except ValueError:
+        print(f"Result path outside automation output: {path}")
+        return 1
     if not path.is_file():
         print(f"Missing task result: {path}")
         return 1
-    # SECURITY: Enforce UTF-8 encoding to prevent UnicodeDecodeError DoS on non-UTF-8 systems.
+    # SECURITY: Explicit UTF-8 avoids UnicodeDecodeError DoS on non-UTF-8 locales.
     data = json.loads(path.read_text(encoding="utf-8"))
     return 1 if data.get("status") in {"failure", "needs_review"} else 0
 

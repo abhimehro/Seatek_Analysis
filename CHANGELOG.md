@@ -434,6 +434,7 @@
 - perf\(r\): parse unix-epoch timestamps via .POSIXct \(salvages \#690\) [\#693](https://github.com/abhimehro/Seatek_Analysis/pull/693) ([cursor[bot]](https://github.com/apps/cursor))
 - 🎨 Palette: Improve CLI empty state UX [\#674](https://github.com/abhimehro/Seatek_Analysis/pull/674) ([abhimehro](https://github.com/abhimehro))
 - Jules Daily QA & Agentic Review - Minor Lint Fixes [\#673](https://github.com/abhimehro/Seatek_Analysis/pull/673) ([abhimehro](https://github.com/abhimehro))
+- 🛡️ Sentinel: \[MEDIUM\] Fix UnicodeDecodeError DoS in read/write\_text [\#662](https://github.com/abhimehro/Seatek_Analysis/pull/662) ([abhimehro](https://github.com/abhimehro))
 - ⚡ Bolt: Optimize NA filtering with anyNA\(\) [\#658](https://github.com/abhimehro/Seatek_Analysis/pull/658) ([abhimehro](https://github.com/abhimehro))
 - 🎨 Palette: Better progress bar visualization [\#655](https://github.com/abhimehro/Seatek_Analysis/pull/655) ([abhimehro](https://github.com/abhimehro))
 - 🛡️ Sentinel: \[CRITICAL\] Fix Path Hijacking Vulnerability [\#649](https://github.com/abhimehro/Seatek_Analysis/pull/649) ([abhimehro](https://github.com/abhimehro))

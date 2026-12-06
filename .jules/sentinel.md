@@ -246,7 +246,6 @@ is a regular file using `os.path.isfile()` or
 contents, especially in security wrappers designed to read untrusted files
 safely.
 
-
 ## 2026-08-15 - [Path Traversal in Line Counter]
 
 **Vulnerability:** `_hotspot_line_count` did not verify that the
@@ -275,6 +274,7 @@ O_NOFOLLOW)` when available, verify `stat.S_ISREG(os.fstat(fd).st_mode)`,
 then read via `os.fdopen(fd)`. Without those POSIX flags, `fstat` still
 rejects non-regular files after open, but FIFO non-blocking and
 final-component symlink refusal need the flags.
+
 ## 2026-08-11 - [File Read DoS via IsADirectoryError]
 
 **Vulnerability:** In `.github/scripts/repository_automation_common.py` and

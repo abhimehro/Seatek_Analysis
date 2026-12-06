@@ -83,33 +83,34 @@ CWD_REALPATH_PLUS_SEP = os.path.join(CWD_REALPATH, "")
 # avoid blocking on FIFOs. They are absent on some platforms (notably Windows);
 # when missing, open still proceeds and os.fstat/S_ISREG rejects non-regular
 # files, but FIFO non-blocking and O_NOFOLLOW hardening are unavailable there.
-_SAFE_OPEN_FLAGS = os.O_RDONLY
+_safe_open_flags = os.O_RDONLY
 if hasattr(os, "O_NONBLOCK"):
-    _SAFE_OPEN_FLAGS |= os.O_NONBLOCK
+    _safe_open_flags |= os.O_NONBLOCK
 if hasattr(os, "O_NOFOLLOW"):
-    _SAFE_OPEN_FLAGS |= os.O_NOFOLLOW
+    _safe_open_flags |= os.O_NOFOLLOW
 
 
-def _read_fd_securely(fd):
-    """Read a owned fd after verifying it refers to a regular file.
+def _read_fd_securely(file_descriptor):
+    """
+    Read an owned file descriptor after verifying it is a regular file.
 
-    Closes the descriptor on all paths. Callers must not use ``fd`` afterward.
+    Closes the descriptor on all paths. Callers must not reuse it afterward.
     """
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            os.close(fd)
+        if not stat.S_ISREG(os.fstat(file_descriptor).st_mode):
+            os.close(file_descriptor)
             return []
     except Exception:
         try:
-            os.close(fd)
+            os.close(file_descriptor)
         except OSError:
             pass
         raise
 
-    # SECURITY: Cap read size to prevent OOM; use the already-opened fd so the
-    # regular-file check cannot race with a path swap before read.
-    with os.fdopen(fd, "r", encoding="utf-8") as f:
-        content = f.read(MAX_FILE_SIZE + 1)
+    # SECURITY: Cap read size to prevent OOM; use the already-opened descriptor
+    # so the regular-file check cannot race with a path swap before read.
+    with os.fdopen(file_descriptor, "r", encoding="utf-8") as text_stream:
+        content = text_stream.read(MAX_FILE_SIZE + 1)
         if len(content) > MAX_FILE_SIZE:
             return []
         return content.splitlines(True)
@@ -145,13 +146,13 @@ def read_file_safe(filepath):
         ):
             return []
 
-        # SECURITY: Open first, then fstat the fd (not the path) so a TOCTOU
-        # swap to a FIFO/device cannot hang the reader after an isfile check.
+        # SECURITY: Open first, then fstat the descriptor (not the path) so a
+        # TOCTOU swap to a FIFO/device cannot hang after an isfile check.
         try:
-            fd = os.open(resolved_filepath, _SAFE_OPEN_FLAGS)
+            file_descriptor = os.open(resolved_filepath, _safe_open_flags)
         except OSError:
             return []
 
-        return _read_fd_securely(fd)
+        return _read_fd_securely(file_descriptor)
     except (OSError, UnicodeDecodeError, ValueError):
         return []

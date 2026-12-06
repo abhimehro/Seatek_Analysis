@@ -396,6 +396,7 @@
 - ⚡ Bolt: Optimize standard deviation calculation [\#923](https://github.com/abhimehro/Seatek_Analysis/pull/923) ([abhimehro](https://github.com/abhimehro))
 - chore\(deps\): bump r-lib/actions/setup-renv from 2.13.0 to 2.14.0 [\#905](https://github.com/abhimehro/Seatek_Analysis/pull/905) ([dependabot[bot]](https://github.com/apps/dependabot))
 - chore\(deps\): bump r-lib/actions/setup-r from 2.13.0 to 2.14.0 [\#904](https://github.com/abhimehro/Seatek_Analysis/pull/904) ([dependabot[bot]](https://github.com/apps/dependabot))
+- 🛡️ Sentinel: \[MEDIUM\] Fix IsADirectoryError vulnerability when reading files [\#901](https://github.com/abhimehro/Seatek_Analysis/pull/901) ([abhimehro](https://github.com/abhimehro))
 - chore\(deps\): bump ruby/setup-ruby from 1.322.0 to 1.323.0 [\#863](https://github.com/abhimehro/Seatek_Analysis/pull/863) ([dependabot[bot]](https://github.com/apps/dependabot))
 - chore\(deps\): bump ruby/setup-ruby from 1.321.0 to 1.322.0 [\#856](https://github.com/abhimehro/Seatek_Analysis/pull/856) ([dependabot[bot]](https://github.com/apps/dependabot))
 - chore\(deps\): bump codescene-oss/pr-refactoring-agent from 1.1.1 to 1.1.3 [\#850](https://github.com/abhimehro/Seatek_Analysis/pull/850) ([dependabot[bot]](https://github.com/apps/dependabot))

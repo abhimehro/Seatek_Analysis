@@ -247,6 +247,31 @@ contents, especially in security wrappers designed to read untrusted files
 safely.
 
 ## 2026-08-15 - [Path Traversal in Line Counter]
-**Vulnerability:** The `_hotspot_line_count` function in `.github/scripts/repository_automation_tasks.py` failed to properly validate if the resolved file path was located inside the repository workspace (`ROOT`).
-**Learning:** If `os.walk` or a similar crawler identifies a symbolic link in the directory structure, the default behavior of `open()` will implicitly resolve and follow the symlink. Without an explicit bounds-check using `os.path.realpath`, an attacker could place a symlink pointing to `/etc/passwd` or an external `.env` file within the repo, which would then be read by the script.
-**Prevention:** Always use `os.path.realpath` to resolve absolute, canonical paths and verify that the target starts with the expected base directory prefix (e.g. `resolved.startswith(base_dir + os.sep)`) before attempting to open any dynamically discovered file.
+
+**Vulnerability:** `_hotspot_line_count` did not verify that the
+resolved path stayed inside the repository workspace (`ROOT`).
+**Learning:** `open()` follows symlinks. Without an
+`os.path.realpath` bounds check, a symlink under the repo can point at
+`/etc/passwd` or an external `.env` and be read by the scanner.
+**Prevention:** Resolve with `os.path.realpath` and require
+`resolved.startswith(base_dir + os.sep)` (or equality) before opening.
+
+## 2026-11-01 - [Unsafe Dynamic Code Execution in Tests via eval(parse())]
+
+**Vulnerability:** In `tests/testthat/test-execute_tasks_parallel.R`, tests mocked function behavior by deparsing function bodies into strings, performing string substitutions (`gsub`), and evaluating the resulting text using `eval(parse(text = ...))`. This anti-pattern can lead to code injection vulnerabilities, unpredictable test behavior, and dangerous precedents that risk leaking into production code.
+**Learning:** String-based function patching with `eval(parse(text = ...))` is error-prone, bypasses static analysis, and creates execution risks. Modern test frameworks provide safe, structured mocking mechanisms such as `testthat::with_mocked_bindings()`.
+**Prevention:** Always use safe, lexical/environment-based mocking utilities like `testthat::with_mocked_bindings()` to mock functions and namespace bindings rather than deparsing and dynamically re-evaluating source strings.
+
+## 2026-11-11 - [Prevent TOCTOU in File Reads]
+
+**Vulnerability:** A path-based `os.path.isfile` check followed by
+`open()` races: an attacker can swap the target for a FIFO between the
+two calls and hang the reader (Denial of Service).
+**Learning:** File-type checks against a path are not safe if a later
+`open()` uses that same path; the type can change in between.
+**Prevention:** Open with `os.open(..., O_RDONLY | O_NONBLOCK |
+O_NOFOLLOW)` when available, verify `stat.S_ISREG(os.fstat(fd).st_mode)`,
+then read via `os.fdopen(fd)`. Without those POSIX flags, `fstat` still
+rejects non-regular files after open, but FIFO non-blocking and
+final-component symlink refusal need the flags.
+

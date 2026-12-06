@@ -2,6 +2,8 @@ import os
 import subprocess
 from unittest.mock import patch
 
+import pytest
+
 from code_health_scanner import (
     MAX_FILE_SIZE,
     get_repo_info,
@@ -75,8 +77,30 @@ def test_read_file_safe_too_large():
             os.remove(test_file)
 
 
-def test_read_file_safe_non_existent():
-    assert read_file_safe("non_existent_file_12345.txt") == []
+@pytest.mark.parametrize(
+    "filepath",
+    ["non_existent_file_12345.txt", "."],
+    ids=["missing-file", "directory"],
+)
+def test_read_file_safe_non_regular_file(filepath):
+    """Reject missing files and directories without reading content."""
+    assert read_file_safe(filepath) == []
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFO creation unavailable")
+def test_rejects_fifo():
+    """Reject a FIFO via fd checks instead of hanging on open/read."""
+    fifo_path = "test_toctou.fifo"
+    if os.path.exists(fifo_path):
+        os.remove(fifo_path)
+    os.mkfifo(fifo_path)
+    try:
+        result = read_file_safe(fifo_path)
+        if result != []:
+            raise AssertionError(f"expected [], got {result!r}")
+    finally:
+        if os.path.exists(fifo_path):
+            os.remove(fifo_path)
 
 
 def test_get_repo_info_exception_logging(caplog):

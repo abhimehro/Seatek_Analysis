@@ -1,14 +1,19 @@
 import os
 import sys
+from pathlib import Path
 from typing import Any
+
+import pytest
 
 sys.path.insert(
     0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../.github/scripts"))
 )
+
 from repository_automation_tasks import (
     _hotspot_line_count,
     configured_commands,
     flattened_updates,
+    render_entry_section,
 )
 
 
@@ -70,9 +75,6 @@ def test_configured_commands_extra_keys():
     assert result[0] == ("command", {"name": "cmd1", "run": "c1"})
 
 
-from repository_automation_tasks import render_entry_section
-
-
 def test_render_entry_section_empty():
     assert render_entry_section("Title", []) == []
 
@@ -99,36 +101,27 @@ def test_flattened_updates_empty():
     assert flattened_updates([]) == []
 
 
-def test_flattened_updates_basic():
-    plans = [
+def _build_sample_workflow_plans() -> list[dict[str, Any]]:
+    return [
         {
             "path": ".github/workflows/ci.yml",
             "text": "...",
             "replacements": [
-                {
-                    "action": "actions/checkout",
-                    "current": "v2",
-                    "target": "v3",
-                },
-                {
-                    "action": "actions/setup-python",
-                    "current": "v4",
-                    "target": "v5",
-                },
+                {"action": "actions/checkout", "current": "v2", "target": "v3"},
+                {"action": "actions/setup-python", "current": "v4", "target": "v5"},
             ],
         },
         {
             "path": ".github/workflows/deploy.yml",
             "text": "...",
             "replacements": [
-                {
-                    "action": "actions/checkout",
-                    "current": "v3",
-                    "target": "v4",
-                },
+                {"action": "actions/checkout", "current": "v3", "target": "v4"},
             ],
         },
     ]
+
+
+def _verify_flattened_updates(actual: list[dict[str, str]]) -> None:
     expected = [
         {
             "file": ".github/workflows/ci.yml",
@@ -149,7 +142,13 @@ def test_flattened_updates_basic():
             "target": "v4",
         },
     ]
-    assert flattened_updates(plans) == expected
+    assert actual == expected
+
+
+def test_flattened_updates_basic():
+    plans = _build_sample_workflow_plans()
+    actual = flattened_updates(plans)
+    _verify_flattened_updates(actual)
 
 
 def test_flattened_updates_missing_replacements():
@@ -187,14 +186,24 @@ def test_hotspot_line_count_non_existent():
     assert _hotspot_line_count("/path/that/does/not/exist.txt") is None
 
 
-def test_hotspot_line_count_not_a_file(tmp_path):
-    dir_path = tmp_path / "test_dir"
+def test_hotspot_line_count_not_a_file(monkeypatch, tmp_path):
+    import repository_automation_tasks
+
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setattr(repository_automation_tasks, "ROOT", root)
+    dir_path = root / "test_dir"
     dir_path.mkdir()
     assert _hotspot_line_count(str(dir_path)) is None
 
 
-def test_hotspot_line_count_unreadable(tmp_path):
-    dir_path = tmp_path / "test_dir2"
+def test_hotspot_line_count_unreadable(monkeypatch, tmp_path):
+    import repository_automation_tasks
+
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setattr(repository_automation_tasks, "ROOT", root)
+    dir_path = root / "test_dir2"
     dir_path.mkdir()
     assert _hotspot_line_count(str(dir_path)) is None
 
@@ -221,8 +230,13 @@ def test_hotspot_line_count_rejects_null_byte_path():
     assert _hotspot_line_count("unsafe\0path.py") is None
 
 
-def test_hotspot_line_count_rejects_fifo_without_opening(tmp_path):
-    fifo_path = tmp_path / "hotspot.fifo"
+def test_hotspot_line_count_rejects_fifo_without_opening(monkeypatch, tmp_path):
+    import repository_automation_tasks
+
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setattr(repository_automation_tasks, "ROOT", root)
+    fifo_path = root / "hotspot.fifo"
     os.mkfifo(fifo_path)
 
     try:
@@ -245,6 +259,54 @@ def test_hotspot_line_count_handles_value_error_after_regular_file_check(
     def raise_value_error(*_args, **_kwargs):
         raise ValueError("unexpected invalid file operation")
 
-    monkeypatch.setattr("builtins.open", raise_value_error)
+    monkeypatch.setattr("os.fdopen", raise_value_error)
 
     assert _hotspot_line_count(str(path)) is None
+
+
+@pytest.mark.skipif(
+    not (hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_NONBLOCK")),
+    reason="needs O_NOFOLLOW and O_NONBLOCK",
+)
+def test_hotspot_line_count_fails_closed_without_open_flags(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Without O_NOFOLLOW/O_NONBLOCK the function must refuse to open."""
+    import repository_automation_tasks
+
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setattr(repository_automation_tasks, "ROOT", root)
+    path = root / "regular.py"
+    path.write_text("x\n", encoding="utf-8")
+    opened: list[Any] = []
+
+    def recording_open(*args: Any, **_kwargs: Any) -> int:
+        opened.append(args)
+        return -1
+
+    monkeypatch.setattr("os.open", recording_open)
+    monkeypatch.delattr("os.O_NOFOLLOW")
+    monkeypatch.delattr("os.O_NONBLOCK")
+    assert _hotspot_line_count(str(path)) is None
+    assert not opened
+
+
+@pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="needs O_NOFOLLOW")
+def test_hotspot_line_count_rejects_symlink(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A symlink to a regular file must be refused (O_NOFOLLOW)."""
+    import repository_automation_tasks
+
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setattr(repository_automation_tasks, "ROOT", root)
+    target = root / "real.py"
+    target.write_text("x\n", encoding="utf-8")
+    link = root / "link.py"
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("symlink creation not permitted")
+    assert _hotspot_line_count(str(link)) is None

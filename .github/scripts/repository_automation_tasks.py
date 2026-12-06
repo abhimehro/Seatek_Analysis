@@ -8,6 +8,7 @@ import logging
 import os
 import pathlib
 import re
+import stat
 from typing import Any
 
 from repository_automation_common import (
@@ -159,28 +160,51 @@ def run_command_set(
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
+_missing_open_flags_logged = False
+
 
 def _hotspot_line_count(path_str: str) -> int | None:
     """Return a bounded line count for a regular file, or ``None`` when unsafe."""
+    global _missing_open_flags_logged
     if "\0" in path_str:
         return None
 
-    # SECURITY: Prevent path traversal by ensuring the resolved path is within the workspace
+    # SECURITY: Confine reads to the repository root after symlink resolution.
     resolved_path = os.path.realpath(path_str)
     root_path = os.path.realpath(str(ROOT))
     root_path_plus_sep = os.path.join(root_path, "")
     if not resolved_path.startswith(root_path_plus_sep) and resolved_path != root_path:
         return None
 
-    if not os.path.isfile(resolved_path):
+    try:
+        flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+    except AttributeError:
+        if not _missing_open_flags_logged:
+            _missing_open_flags_logged = True
+            logging.warning(
+                "hotspot line counting disabled: O_NOFOLLOW/O_NONBLOCK "
+                "unavailable on this platform"
+            )
         return None
 
     try:
-        with open(resolved_path, "rb") as file:
-            content = file.read(MAX_FILE_SIZE + 1)
-        if len(content) > MAX_FILE_SIZE:
-            return None
-        return content.count(b"\n") + 1
+        # Open the caller path with O_NOFOLLOW so final-component symlinks are
+        # refused even when their realpath target is inside ROOT. Containment
+        # above already blocked escape symlinks before we reach open.
+        file_descriptor = os.open(path_str, flags)
+        try:
+            file_stat = os.fstat(file_descriptor)
+            if not stat.S_ISREG(file_stat.st_mode):
+                return None
+            with os.fdopen(file_descriptor, "rb") as file_handle:
+                file_descriptor = -1
+                content = file_handle.read(MAX_FILE_SIZE + 1)
+            if len(content) > MAX_FILE_SIZE:
+                return None
+            return content.count(b"\n") + 1
+        finally:
+            if file_descriptor != -1:
+                os.close(file_descriptor)
     except (OSError, ValueError):
         return None
 

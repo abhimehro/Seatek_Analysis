@@ -1,6 +1,6 @@
 # Complete Updated Seatek Analysis Script
 # Author: Abhi Mehrotra
-# Last Updated: 2025-05-06
+# Last Updated: 2026-03-01
 
 # This script processes Seatek sensor data to analyze riverbed changes
 # over time.
@@ -8,25 +8,114 @@
 # exports each to Excel,
 # computes summary metrics (first 10, last 5, full, within_diff),
 # and generates a combined summary workbook.
+#
+# Source-time contract:
+# - Loads R/ensure_packages.R and R/logging.R
+# - Checks packages without installing them
+# - Does not create, truncate, or delete log files
+# - Does not run the pipeline unless executed as the main script
 
-# Load required packages (install if missing)
-required_packages <- c("data.table", "openxlsx")
-for (pkg in required_packages) {
-  if (!requireNamespace(pkg, quietly = TRUE)) {
-    # Use HTTPS to prevent MITM attacks
-    install.packages(pkg, repos = "https://cloud.r-project.org")
+# Resolve this script's directory whether sourced or run via Rscript.
+# Prefer the innermost applicable source() frame so nested drivers that
+# source this file do not steal helper resolution. Relative ofile with
+# source(..., chdir = TRUE) must be joined to that frame's owd (original
+# working directory) before normalizePath — R keeps the pre-chdir path.
+.seatek_script_dir <- local({
+  resolve_source_ofile <- function(frame) {
+    ofile <- tryCatch(frame$ofile, error = function(e) NULL)
+    if (is.null(ofile) || !is.character(ofile) ||
+      length(ofile) != 1L || !nzchar(ofile)) {
+      return(NULL)
+    }
+    path <- ofile
+    owd <- tryCatch(frame$owd, error = function(e) NULL)
+    if (!is.null(owd) && is.character(owd) &&
+      length(owd) == 1L && nzchar(owd) &&
+      !grepl("^(/|[A-Za-z]:[/\\\\])", ofile) &&
+      !startsWith(ofile, "~")) {
+      path <- file.path(owd, ofile)
+    }
+    tryCatch(
+      normalizePath(path, winslash = "/", mustWork = TRUE),
+      error = function(e) NULL
+    )
   }
-}
 
+  n <- sys.nframe()
+  if (n >= 1L) {
+    # Innermost first: highest frame index is the deepest source() call.
+    for (i in seq.int(n, 1L)) {
+      resolved <- resolve_source_ofile(sys.frame(i))
+      if (is.null(resolved)) {
+        next
+      }
+      dir <- dirname(resolved)
+      if (file.exists(file.path(dir, "R", "ensure_packages.R"))) {
+        return(dir)
+      }
+    }
+    for (i in seq.int(n, 1L)) {
+      resolved <- resolve_source_ofile(sys.frame(i))
+      if (!is.null(resolved)) {
+        return(dirname(resolved))
+      }
+    }
+  }
+
+  args <- commandArgs(trailingOnly = FALSE)
+  file_arg <- grep("^--file=", args, value = TRUE)
+  if (length(file_arg) == 1L) {
+    return(dirname(normalizePath(sub("^--file=", "", file_arg))))
+  }
+  stop(
+    paste(
+      "Unable to resolve Updated_Seatek_Analysis.R directory.",
+      "Source via source()/Rscript --file= so R/ helpers load correctly."
+    ),
+    call. = FALSE
+  )
+})
+
+.seatek_script_env <- environment()
+
+sys.source(
+  file.path(.seatek_script_dir, "R", "ensure_packages.R"),
+  envir = .seatek_script_env
+)
+sys.source(
+  file.path(.seatek_script_dir, "R", "logging.R"),
+  envir = .seatek_script_env
+)
+
+# Fail closed if runtime packages are missing; never install on source.
+ensure_seatek_packages(install = FALSE)
 library(data.table)
 library(openxlsx)
 
-# Log all warnings, errors, and messages to a file for diagnostics
-log_file <- file.path(getwd(), "processing_warnings.log")
-if (file.exists(log_file)) file.remove(log_file)
-log_handler <- function(type, msg) {
-  cat(sprintf("[%s] %s\n", type, msg), file = log_file, append = TRUE)
+# Backward-compatible alias for older tests/helpers that inspect `log_file`.
+# Prefer get_seatek_log_file() / set_seatek_log_file() for new code.
+# Active binding keeps the alias from going stale when cwd/option/env change.
+if (exists(SEATEK_LOG_ALIAS, envir = .seatek_script_env, inherits = FALSE) &&
+  !bindingIsActive(SEATEK_LOG_ALIAS, .seatek_script_env)) {
+  # Drop a leftover plain binding from an older script revision so
+  # makeActiveBinding can install; do not touch the log file on disk.
+  rm(list = SEATEK_LOG_ALIAS, envir = .seatek_script_env)
 }
+if (!exists(SEATEK_LOG_ALIAS, envir = .seatek_script_env, inherits = FALSE) ||
+  !bindingIsActive(SEATEK_LOG_ALIAS, .seatek_script_env)) {
+  makeActiveBinding(
+    SEATEK_LOG_ALIAS,
+    function(value) {
+      if (missing(value)) {
+        get_seatek_log_file()
+      } else {
+        set_seatek_log_file(value)
+      }
+    },
+    env = .seatek_script_env
+  )
+}
+register_seatek_log_alias_env(.seatek_script_env)
 
 # Utility: verify and normalize data directory path
 auto_detect_data_dir <- function(data_dir) {
@@ -155,11 +244,38 @@ execute_tasks_parallel <- function(tasks, task_func) {
       cores <- max(1L, as.integer(cores_detected) - 1L)
     }
     if (.Platform$OS.type == "unix") {
-      out_files <- parallel::mclapply(tasks, task_func, mc.cores = cores)
+      out_files <- parallel::mclapply(tasks, function(task) {
+        tryCatch(task_func(task), error = function(e) {
+          structure(conditionMessage(e), class = "try-error", condition = e)
+        })
+      }, mc.cores = cores)
     } else {
       cl <- parallel::makeCluster(cores) # nolint: object_usage_linter
       on.exit(parallel::stopCluster(cl), add = TRUE)
       out_files <- parallel::parLapply(cl, tasks, task_func)
+    }
+    failed <- vapply(out_files, function(x) {
+      is.null(x) || inherits(x, "try-error")
+    }, logical(1))
+    if (any(failed)) {
+      failed_idx <- which(failed)
+      details <- vapply(failed_idx, function(i) {
+        task <- tasks[[i]]
+        label <- if (is.list(task) && is.character(task$out_raw)) {
+          task$out_raw
+        } else {
+          sprintf("task %d", i)
+        }
+        reason <- if (is.null(out_files[[i]])) {
+          "no result returned"
+        } else {
+          trimws(as.character(out_files[[i]]))
+        }
+        sprintf("%s: %s", label, reason)
+      }, character(1))
+      stop(sprintf("%d of %d parallel task(s) failed:\n%s",
+             length(failed_idx), length(tasks), paste(details, collapse = "\n")
+           ), call. = FALSE)
     }
     out_files
   } else {
@@ -178,19 +294,25 @@ execute_tasks_parallel <- function(tasks, task_func) {
   }
 }
 
-# Helper to compute metrics for a single sensor dataframe
-compute_sensor_metrics <- function(df, filename) {
-  # OPTIMIZATION: which(x > 0) is natively faster at dropping NAs than
-  # !is.na() &
-  # ⚡ Bolt: Replace regex grep with native startsWith for faster column
-  # name subsetting
-  sensor_names <- names(df)[startsWith(names(df), "Sensor")]
+# Helper to derive sheet name from sensor data filename
+derive_sheet_name <- function(filename) {
+  # Derive sheet/year name
+  year_tag <- sub("^SS_Y([0-9]{2})\\.txt$", "\\1", basename(filename))
+  # Map Y01=1995, Y02=1996, ..., Y20=2014
+  year_num <- as.integer(year_tag)
+  if (!is.na(year_num) && year_num >= 1 && year_num <= 20) {
+    as.character(1994 + year_num)
+  } else {
+    basename(filename)
+  }
+}
 
+# Helper to calculate summary metrics for all sensor columns
+calculate_sensor_metrics_table <- function(df, sensor_names) {
   # ⚡ Bolt: Replace multiple lapply(.SD, ...) calls with a direct for loop
   # over sensor columns using pre-calculated row indices. This significantly
   # reduces execution time by avoiding .SD closure and redundant subsetting
   # overhead.
-
   n_rows <- nrow(df)
   idx_first <- 1:min(10, n_rows)
   idx_last <- max(1, n_rows - 4):n_rows
@@ -216,38 +338,41 @@ compute_sensor_metrics <- function(df, filename) {
     full[j] <- sum(v[w_full]) / length(w_full)
   }
   diff <- full - first10
-  # Derive sheet/year name
-  year_tag <- sub("^SS_Y([0-9]{2})\\.txt$", "\\1", basename(filename))
-  # Map Y01=1995, Y02=1996, ..., Y20=2014
-  year_num <- as.integer(year_tag)
-  sheet_name <- if (!is.na(year_num) && year_num >= 1 && year_num <= 20) {
-    as.character(1994 + year_num)
-  } else {
-    basename(filename)
-  }
 
   # ⚡ Bolt: Store results natively as data.table with explicit Sensor ID
   # Avoids data.frame/row.names overhead and enables fast rbindlist downstream
-  dt <- data.table(
+  data.table(
     Sensor = sensor_names,
     first10 = first10,
     last5 = last5,
     full = full,
     within_diff = diff
   )
+}
+
+# Helper to compute metrics for a single sensor dataframe
+compute_sensor_metrics <- function(df, filename) {
+  # OPTIMIZATION: which(x > 0) is natively faster at dropping NAs than
+  # !is.na() &
+  # ⚡ Bolt: Replace regex grep with native startsWith for faster column
+  # name subsetting
+  sensor_names <- names(df)[startsWith(names(df), "Sensor")]
+  dt <- calculate_sensor_metrics_table(df, sensor_names)
+  sheet_name <- derive_sheet_name(filename)
 
   list(dt = dt, sheet_name = sheet_name)
+}
+
+# Top-level helper function for parallel export
+write_task <- function(task) {
+  # Use full namespace just to be safe
+  openxlsx::write.xlsx(task$df, task$out_raw, overwrite = TRUE)
+  task$out_raw
 }
 
 # Helper for parallel export
 export_raw_data_parallel <- function(raw_export_tasks) {
   if (length(raw_export_tasks) > 0) {
-    write_task <- function(task) {
-      # Use full namespace just to be safe
-      openxlsx::write.xlsx(task$df, task$out_raw, overwrite = TRUE)
-      task$out_raw
-    }
-
     out_files <- execute_tasks_parallel(raw_export_tasks, write_task)
     message(paste0(sprintf("Raw data written to %s", out_files),
       collapse = "\n"
@@ -255,14 +380,35 @@ export_raw_data_parallel <- function(raw_export_tasks) {
   }
 }
 
-# Process all sensor files: export raw, compute metrics
-process_all_data <- function(data_dir) {
-  data_dir <- auto_detect_data_dir(data_dir)
-  pattern <- "^SS_Y[0-9]{2}\\.txt$" # Updated pattern to match your files
+# Discover and validate sensor data files
+find_sensor_files <- function(data_dir, pattern = "^SS_Y[0-9]{2}\\.txt$") {
   files <- list.files(data_dir, pattern = pattern, full.names = TRUE)
   if (length(files) == 0) {
     stop(sprintf("No sensor files found matching %s in %s", pattern, data_dir))
   }
+  files
+}
+
+# Read and process metrics for a single sensor data file
+process_sensor_file <- function(file_path, data_dir) {
+  df <- read_sensor_data(file_path, verbose = FALSE)
+  # Export raw data to Excel
+  # ⚡ Bolt: sub() is ~3x faster than tools::file_path_sans_ext + paste0
+  out_raw <- file.path(data_dir, sub("\\.txt$", ".xlsx", basename(file_path)))
+  raw_task <- list(df = df, out_raw = out_raw)
+
+  # Compute summary metrics
+  metrics_res <- compute_sensor_metrics(df, file_path)
+
+  list(
+    dt = metrics_res$dt,
+    sheet_name = metrics_res$sheet_name,
+    raw_task = raw_task
+  )
+}
+
+# Process a batch of sensor files with progress tracking
+process_sensor_files_batch <- function(files, data_dir) {
   cat(sprintf(
     "\n🚀 Found %d sensor files. Starting processing...\n",
     length(files)
@@ -282,24 +428,32 @@ process_all_data <- function(data_dir) {
     },
     add = TRUE
   )
-  i <- 0
-  for (f in files) {
-    df <- read_sensor_data(f, verbose = FALSE)
-    # Export raw data to Excel
-    # ⚡ Bolt: sub() is ~3x faster than tools::file_path_sans_ext + paste0
-    out_raw <- file.path(data_dir, sub("\\.txt$", ".xlsx", basename(f)))
-    raw_export_tasks[[i + 1]] <- list(df = df, out_raw = out_raw)
 
-    # Compute summary metrics
-    metrics_res <- compute_sensor_metrics(df, f)
-
-    results[[i + 1]] <- metrics_res$dt
-    sheet_names[i + 1] <- metrics_res$sheet_name
-    i <- i + 1
+  for (i in seq_along(files)) {
+    item <- process_sensor_file(files[i], data_dir)
+    raw_export_tasks[[i]] <- item$raw_task
+    results[[i]] <- item$dt
+    sheet_names[i] <- item$sheet_name
     setTxtProgressBar(pb, i)
   }
   close(pb)
   names(results) <- sheet_names
+
+  list(
+    results = results,
+    raw_export_tasks = raw_export_tasks
+  )
+}
+
+# Process all sensor files: export raw, compute metrics
+process_all_data <- function(data_dir) {
+  data_dir <- auto_detect_data_dir(data_dir)
+  files <- find_sensor_files(data_dir)
+
+  batch_res <- process_sensor_files_batch(files, data_dir)
+  results <- batch_res$results
+  raw_export_tasks <- batch_res$raw_export_tasks
+
   cat(paste(
     "\nℹ Sensor files read and metrics computed;",
     "starting raw Excel exports...\n"
@@ -337,6 +491,49 @@ write_year_sheet <- function(wb, year, data, header_style,
   }
 }
 
+# Compute summary statistics for a numeric vector across years
+compute_vector_summary_stats <- function(v_val) {
+  # ⚡ Bolt: Safe inline vector filtering with short-circuit anyNA check
+  if (anyNA(v_val)) v_val <- v_val[!is.na(v_val)]
+  n <- length(v_val)
+  if (n == 0) {
+    list(
+      mean = NA_real_, sd = NA_real_, median = NA_real_, mad = NA_real_,
+      min = NA_real_, max = NA_real_, count = 0L, rollmean3 = NA_real_
+    )
+  } else {
+    # ⚡ Bolt: Pre-calculate median and pass to mad() via center argument
+    # ⚡ Bolt: Bypass S3 method dispatch overhead with median.default()
+    med <- median.default(v_val)
+    list(
+      mean      = mean.default(v_val),
+      sd        = sqrt(var(v_val)),
+      median    = med,
+      # ⚡ Bolt: Inline mad calculation to bypass function call overhead
+      mad       = 1.4826 * median.default(abs(v_val - med)),
+      min       = min(v_val),
+      max       = max(v_val),
+      count     = n,
+      rollmean3 = if (n < 3) NA_real_ else sum(v_val[(n - 2):n]) / 3
+    )
+  }
+}
+
+# Generate structured column names for summary statistics
+generate_summary_stat_names <- function(metrics) {
+  stat_names <- c(
+    "mean", "sd", "median", "mad", "min", "max",
+    "count", "rollmean3"
+  )
+  c(
+    "Sensor",
+    paste(rep(metrics, each = length(stat_names)),
+      stat_names,
+      sep = "_"
+    )
+  )
+}
+
 # Compute summary statistics across all years
 calculate_summary_stats <- function(results) {
   # Add summary sheet with overall stats
@@ -347,58 +544,21 @@ calculate_summary_stats <- function(results) {
   # Identify metric columns (numeric columns excluding ID columns)
   metrics <- setdiff(names(all_stats_dt), c("Sensor", "Year"))
 
-
   # ⚡ Bolt: Use lapply(.SD) natively grouped by Sensor to bypass the expensive
   # melt -> aggregate -> melt -> dcast pipeline, reducing memory allocation.
   # ⚡ Bolt: Use keyby = "Sensor" to ensure the output is sorted like dcast.
-
-  calc_stats <- function(v_val) {
-    if (anyNA(v_val)) v_val <- v_val[!is.na(v_val)]
-    n <- length(v_val)
-    if (n == 0) {
-      list(
-        mean = NA_real_, sd = NA_real_, median = NA_real_, mad = NA_real_,
-        min = NA_real_, max = NA_real_, count = 0L, rollmean3 = NA_real_
-      )
-    } else {
-      # ⚡ Bolt: Pre-calculate the median and pass it to mad() via the `center`
-      # argument to avoid redundant median calculations for measurable speedup.
-      # ⚡ Bolt: Bypass S3 method dispatch overhead by using median.default()
-      med <- median.default(v_val)
-      list(
-        mean      = mean.default(v_val),
-        sd        = sd(v_val),
-        median    = med,
-        # ⚡ Bolt: Inline mad calculation to bypass function call overhead
-        mad       = 1.4826 * median.default(abs(v_val - med)),
-        min       = min(v_val),
-        max       = max(v_val),
-        count     = n,
-        rollmean3 = if (n < 3) NA_real_ else sum(v_val[(n - 2):n]) / 3
-      )
-    }
-  }
-
+  # ⚡ Bolt: Hoist compute_vector_summary_stats out of .SD to avoid closure
+  # redefinition per group.
   summary_wide <- all_stats_dt[,
     unlist(
-      unname(lapply(.SD, calc_stats)),
+      unname(lapply(.SD, compute_vector_summary_stats)),
       recursive = FALSE,
       use.names = FALSE
     ),
     keyby = "Sensor", .SDcols = metrics
   ]
 
-  stat_names <- c(
-    "mean", "sd", "median", "mad", "min", "max",
-    "count", "rollmean3"
-  )
-  new_names <- c(
-    "Sensor",
-    paste(rep(metrics, each = length(stat_names)),
-      stat_names,
-      sep = "_"
-    )
-  )
+  new_names <- generate_summary_stat_names(metrics)
   setnames(summary_wide, new_names)
 
   # Calculate percent non-missing for 'full'
@@ -560,17 +720,34 @@ write_summary_sheets <- function(wb, summary_df, output_file,
   )
 }
 
-# Write combined summary workbook
-dump_summary_excel <- function(results, output_file, highlight_top_n = 5) {
-  wb <- createWorkbook()
-
+# Helper function to create summary workbook styles
+create_summary_styles <- function() {
   # ⚡ Bolt: Hoisted style definitions out of inner functions/loops
   # to avoid recreating styles redundantly on every sheet generation.
-  header_style <- createStyle(textDecoration = "bold")
-  highlight_style_yearly <- createStyle(bgFill = "#FFD700")
-  highlight_style_summary <- createStyle(bgFill = "#FF9999")
+  header_style <- createStyle(
+    textDecoration = "bold",
+    fontColour = "#FFFFFF",
+    bgFill = "#4F81BD"
+  )
+  highlight_style_yearly <- createStyle(
+    fontColour = "#000000",
+    bgFill = "#FFD700"
+  )
+  highlight_style_summary <- createStyle(
+    fontColour = "#000000",
+    bgFill = "#FF9999"
+  )
 
-  # Write each year's sheet
+  list(
+    header = header_style,
+    yearly = highlight_style_yearly,
+    summary = highlight_style_summary
+  )
+}
+
+# Helper function to write all yearly sheets to the workbook
+write_all_yearly_sheets <- function(wb, results, header_style,
+                                    highlight_style_yearly) {
   cat("\n📊 Generating yearly summary sheets...\n")
   message("Generating yearly summary sheets...")
   if (length(results) > 0) {
@@ -597,6 +774,16 @@ dump_summary_excel <- function(results, output_file, highlight_top_n = 5) {
     close(pb)
   }
   cat("\n✅ Yearly sheets generated.\n")
+}
+
+# Write combined summary workbook
+dump_summary_excel <- function(results, output_file, highlight_top_n = 5) {
+  wb <- createWorkbook()
+
+  styles <- create_summary_styles()
+
+  # Write each year's sheet
+  write_all_yearly_sheets(wb, results, styles$header, styles$yearly)
 
   cat("\n📈 Computing summary statistics...\n")
   # Compute summary statistics
@@ -606,14 +793,26 @@ dump_summary_excel <- function(results, output_file, highlight_top_n = 5) {
   # Write summary sheets and CSVs
   write_summary_sheets(
     wb, summary_df, output_file,
-    header_style, highlight_top_n, highlight_style_summary
+    styles$header, highlight_top_n, styles$summary
   )
 
   cat("\n✅ Summary workbook complete.\n")
 }
 
-resolve_pipeline_data_dir <- function() {
-  data_dir <- file.path(getwd(), "Data")
+resolve_pipeline_data_dir <- function(data_dir = NULL) {
+  if (is.null(data_dir) || !nzchar(data_dir)) {
+    data_dir <- getOption("seatek.data_dir", default = NULL)
+  }
+  if (is.null(data_dir) || !nzchar(data_dir)) {
+    env_dir <- Sys.getenv("SEATEK_DATA_DIR", unset = "")
+    if (nzchar(env_dir)) {
+      data_dir <- env_dir
+    }
+  }
+  if (is.null(data_dir) || !nzchar(data_dir)) {
+    data_dir <- file.path(getwd(), "Data")
+  }
+
   message(sprintf("Running main(). Data directory: %s", data_dir))
   if (!dir.exists(data_dir)) {
     stop(sprintf("Data directory does not exist: %s", data_dir))
@@ -621,9 +820,63 @@ resolve_pipeline_data_dir <- function() {
   normalizePath(data_dir)
 }
 
-execute_pipeline <- function(data_dir) {
+#' Normalize and validate a summary workbook filename.
+#'
+#' Accepts case-insensitive `.xlsx` suffixes and rewrites them to lowercase
+#' so case-sensitive `sub("\\\\.xlsx$", ...)` exporters cannot collapse CSV
+#' destinations onto the workbook path.
+#'
+#' @param summary_filename Basename (or relative name) ending in `.xlsx`.
+#' @return Character scalar with a lowercase `.xlsx` suffix.
+normalize_summary_workbook_filename <- function(summary_filename) {
+  stopifnot(
+    is.character(summary_filename),
+    length(summary_filename) == 1L,
+    nzchar(summary_filename)
+  )
+  # SECURITY: basename-only — reject ../ or nested paths that would write
+  # companion CSVs outside data_dir via file.path().
+  if (!identical(summary_filename, basename(summary_filename))) {
+    stop(
+      "summary_filename must be a basename (no directories or '..')",
+      call. = FALSE
+    )
+  }
+  if (!grepl("\\.xlsx$", summary_filename, ignore.case = TRUE)) {
+    stop(
+      "summary_filename must end with .xlsx (case-insensitive)",
+      call. = FALSE
+    )
+  }
+  normalized <- sub(
+    "\\.xlsx$", ".xlsx", summary_filename,
+    ignore.case = TRUE
+  )
+  companions <- c(
+    sub("\\.xlsx$", ".csv", normalized),
+    sub("\\.xlsx$", "_robust.csv", normalized),
+    sub("\\.xlsx$", "_top_sensors.csv", normalized),
+    sub("\\.xlsx$", "_all.csv", normalized),
+    sub("\\.xlsx$", "_sufficient.csv", normalized)
+  )
+  destinations <- c(normalized, companions)
+  if (anyDuplicated(destinations) || any(companions == normalized)) {
+    stop(
+      paste(
+        "summary_filename must yield distinct CSV destinations",
+        "that differ from the workbook path"
+      ),
+      call. = FALSE
+    )
+  }
+  normalized
+}
+
+execute_pipeline <- function(data_dir,
+                             summary_filename = "Seatek_Summary.xlsx") {
+  summary_filename <- normalize_summary_workbook_filename(summary_filename)
   results <- process_all_data(data_dir)
-  summary_out <- file.path(data_dir, "Seatek_Summary.xlsx")
+  summary_out <- file.path(data_dir, summary_filename)
   dump_summary_excel(results, summary_out)
   message("Processing complete.")
   cat(sprintf("\n🎉 Pipeline finished! Output saved to: %s\n", summary_out))
@@ -646,8 +899,9 @@ handle_pipeline_error <- function(e) {
   }
   if (interactive()) {
     message(sprintf(
-      "An error occurred: %s. Check 'processing_warnings.log' for details.",
-      error_message
+      "An error occurred: %s. Check '%s' for details.",
+      error_message,
+      get_seatek_log_file()
     ))
   }
 }
@@ -660,11 +914,30 @@ handle_pipeline_message <- function(m) {
 #' Run Pipeline
 #'
 #' Executes the main data processing pipeline with error handling.
-run_pipeline <- function() {
+#' Log reset and package installs are explicit; sourcing this file is safe.
+#'
+#' @param data_dir Optional data directory override.
+#' @param log_file Optional log path override (also via option/env).
+#' @param reset_log When TRUE, delete the log file at pipeline start only.
+#' @param summary_filename Summary workbook filename inside `data_dir`.
+run_pipeline <- function(data_dir = NULL,
+                         log_file = NULL,
+                         reset_log = TRUE,
+                         summary_filename = "Seatek_Summary.xlsx") {
+  if (!is.null(log_file)) {
+    set_seatek_log_file(log_file)
+  }
+  # ActiveBinding log_file already tracks get_seatek_log_file() live.
+  # Only refresh plain legacy aliases to avoid setter recursion.
+
+  if (isTRUE(reset_log)) {
+    reset_seatek_log()
+  }
+
   withCallingHandlers(
     {
-      data_dir <- resolve_pipeline_data_dir()
-      execute_pipeline(data_dir)
+      resolved_dir <- resolve_pipeline_data_dir(data_dir)
+      execute_pipeline(resolved_dir, summary_filename = summary_filename)
     },
     warning = handle_pipeline_warning,
     error = handle_pipeline_error,
@@ -672,8 +945,9 @@ run_pipeline <- function() {
   )
 }
 
-# Main execution block
-if (sys.nframe() == 0 || interactive()) {
+# Main execution block: only when this file is the Rscript entry point.
+# Interactive `source()` loads functions without running the pipeline.
+if (sys.nframe() == 0) {
   cat("\n🌊 Seatek Analysis Pipeline 🌊\n=============================\n")
   run_pipeline()
 }

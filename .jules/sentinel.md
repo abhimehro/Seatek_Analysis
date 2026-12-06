@@ -275,6 +275,20 @@ then read via `os.fdopen(fd)`. Without those POSIX flags, `fstat` still
 rejects non-regular files after open, but FIFO non-blocking and
 final-component symlink refusal need the flags.
 
+## 2026-08-11 - [File Read DoS via IsADirectoryError]
+
+**Vulnerability:** In `.github/scripts/repository_automation_common.py` and
+`.github/scripts/repository_automation_tasks.py`, `path.exists()` or no check
+at all was used before calling `path.read_text()`. If the path points to a
+directory instead of a regular file, `path.read_text()` will raise an
+`IsADirectoryError`, causing the script to crash.
+**Learning:** `path.exists()` returns `True` for directories. Therefore, it is
+unsafe to use it as a guard before reading a file's contents using
+`pathlib.Path.read_text()`.
+**Prevention:** When validating a path before reading its contents with
+`pathlib.Path` (e.g., `path.read_text()`), always use `path.is_file()`
+instead of `path.exists()`.
+
 ## 2025-05-06 - Unhandled subprocess timeout exception
 
 **Vulnerability:** The `run_shell_command` function in

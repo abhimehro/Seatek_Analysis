@@ -219,6 +219,17 @@ def test_load_config_empty_file(mock_read_text):
     mock_read_text.assert_called_once()
 
 
+def test_load_config_rejects_non_file(tmp_path):
+    import repository_automation_common as rac
+
+    # Point CONFIG_PATH at a directory so is_file() is False without mocks.
+    with (
+        patch.object(rac, "CONFIG_PATH", tmp_path),
+        pytest.raises(ValueError, match="not a regular file"),
+    ):
+        rac.load_config()
+
+
 def test_iso_day_with_value():
     known_time = dt.datetime(2024, 10, 15, 12, 30, 45, tzinfo=dt.UTC)
     assert iso_day(known_time) == "2024-10-15"

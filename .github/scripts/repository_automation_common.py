@@ -127,6 +127,11 @@ def iso_day(value: dt.datetime | None = None) -> str:
 
 
 def load_config() -> dict[str, Any]:
+    # Require a regular file. Missing or non-file paths (e.g. a directory)
+    # must fail closed — returning {} makes quality-assurance report
+    # success with zero commands and skips configured checks.
+    if not CONFIG_PATH.is_file():
+        raise ValueError(f"Config path is not a regular file: {CONFIG_PATH}")
     data = yaml.safe_load(CONFIG_PATH.read_text()) or {}
     return data.get("automation", {})
 
@@ -300,7 +305,7 @@ def write_result(
 
 def enforce_result(path_str: str) -> int:
     path = Path(path_str)
-    if not path.exists():
+    if not path.is_file():
         print(f"Missing task result: {path}")
         return 1
     data = json.loads(path.read_text())

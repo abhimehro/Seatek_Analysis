@@ -120,7 +120,7 @@ regenerable from the source tree; neither the application nor CI reads it.
 ├── Seatek_Analysis.Rproj       # RStudio Project file.
 ├── renv.lock                   # renv lockfile for reproducible R environment.
 ├── renv/                         # renv library and activation scripts.
-├── .github_changelog_generator # Configuration for the changelog generator.
+├── .github/.github_changelog_generator # Changelog label config. The workflow does not load it yet.
 └── README.md                   # This file.
 ```
 
@@ -135,7 +135,7 @@ clarity and reproducibility in collaborative research environments:
 flowchart TD
     A[Push to main branch] --> B[GitHub Actions Workflow Triggered]
     B --> C[Install github_changelog_generator]
-    C --> D[Read .github_changelog_generator config]
+    C --> D[Run github_changelog_generator without --config-file]
     D --> E[Generate/Update CHANGELOG.md]
     E --> F[Commit & Push if changes detected]
     F --> G[Changelog Status Badge Updated]
@@ -144,8 +144,10 @@ flowchart TD
 **How it works:**
 
 - Every push to `main` triggers the changelog workflow.
-- The workflow installs dependencies, reads your changelog config, and generates
-  or updates `CHANGELOG.md`.
+- The workflow installs dependencies and generates or updates `CHANGELOG.md`.
+  It does not pass `--config-file`, so the published headings are the
+  generator defaults. The label config at
+  `.github/.github_changelog_generator` is not loaded.
 - If there are changes, it commits and pushes them back to the repository.
 - The
   [Changelog Status badge](https://github.com/abhimehro/Seatek_Analysis/actions/workflows/changelog.yml)
@@ -164,10 +166,13 @@ This project uses
 for automated changelog management.\
 **Configuration:**
 
-- The changelog generator is configured via the `.github_changelog_generator`
-  file (located in the project root or `.github/` directory).
-- The changelog is automatically updated on each push to `main` via a GitHub
-  Actions workflow.
+- Label sections live in `.github/.github_changelog_generator`. There is no
+  copy at the repository root.
+- The changelog workflow on `main` does not pass that file to
+  `github_changelog_generator`. Wiring `--config-file` would change the
+  headings on the next push; leave that decision until the label sections are
+  accepted.
+- The changelog is still updated on each push to `main`.
 
 **Label conventions:**\
 To ensure your contributions are categorized correctly in the changelog, please
@@ -229,8 +234,9 @@ please revise this document to keep it current and clear for all collaborators.
 
 - If you're contributing, review the [CONTRIBUTING.md](./CONTRIBUTING.md) for
   label usage and workflow details.
-- For changelog or workflow questions, consult the `.github_changelog_generator`
-  config or open an issue.
+- For changelog questions, read `.github/.github_changelog_generator` and
+  `.github/workflows/changelog.yml`. The workflow does not load the config
+  file yet.
 - Use browser-based features (e.g., highlight-to-note, integrated search) to
   streamline your workflow and documentation review.
 

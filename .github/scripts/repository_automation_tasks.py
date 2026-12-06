@@ -163,21 +163,21 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 _missing_open_flags_logged = False
 
 
-def _hotspot_line_count(path_str: str) -> int | None:
-    """Return a bounded line count for a regular file, or ``None`` when unsafe."""
-    global _missing_open_flags_logged
-    if "\0" in path_str:
-        return None
-
-    # SECURITY: Confine reads to the repository root after symlink resolution.
+def _resolved_path_within_root(path_str: str) -> str | None:
+    """Return the real path when it stays inside ROOT; otherwise ``None``."""
     resolved_path = os.path.realpath(path_str)
     root_path = os.path.realpath(str(ROOT))
     root_path_plus_sep = os.path.join(root_path, "")
     if not resolved_path.startswith(root_path_plus_sep) and resolved_path != root_path:
         return None
+    return resolved_path
 
+
+def _hotspot_open_flags() -> int | None:
+    """Return secure open flags, or ``None`` when POSIX flags are unavailable."""
+    global _missing_open_flags_logged
     try:
-        flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+        return os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
     except AttributeError:
         if not _missing_open_flags_logged:
             _missing_open_flags_logged = True
@@ -187,14 +187,15 @@ def _hotspot_line_count(path_str: str) -> int | None:
             )
         return None
 
+
+def _bounded_regular_file_line_count(path_str: str, flags: int) -> int | None:
+    """Open ``path_str`` securely and return a bounded line count."""
     try:
-        # Open the caller path with O_NOFOLLOW so final-component symlinks are
-        # refused even when their realpath target is inside ROOT. Containment
-        # above already blocked escape symlinks before we reach open.
+        # O_NOFOLLOW refuses final-component symlinks even when the realpath
+        # target is inside ROOT. Escape symlinks are blocked earlier.
         file_descriptor = os.open(path_str, flags)
         try:
-            file_stat = os.fstat(file_descriptor)
-            if not stat.S_ISREG(file_stat.st_mode):
+            if not stat.S_ISREG(os.fstat(file_descriptor).st_mode):
                 return None
             with os.fdopen(file_descriptor, "rb") as file_handle:
                 file_descriptor = -1
@@ -207,6 +208,18 @@ def _hotspot_line_count(path_str: str) -> int | None:
                 os.close(file_descriptor)
     except (OSError, ValueError):
         return None
+
+
+def _hotspot_line_count(path_str: str) -> int | None:
+    """Return a bounded line count for a regular file, or ``None`` when unsafe."""
+    if "\0" in path_str:
+        return None
+    if _resolved_path_within_root(path_str) is None:
+        return None
+    flags = _hotspot_open_flags()
+    if flags is None:
+        return None
+    return _bounded_regular_file_line_count(path_str, flags)
 
 
 async def _gather_line_counts(paths: list[str]) -> list[int | None]:

@@ -105,15 +105,7 @@ _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n", "\v", "\f")
 
 
 def sanitize_cell(value):
-    """
-    Neutralize spreadsheet formula injection (CWE-1236) in cell values.
-
-    Data sourced from untrusted Excel inputs can carry values that begin
-    with =, +, -, @, or a control character; when written back to output
-    workbooks these execute as formulas on open. Prefixing with a single
-    quote forces text interpretation in Excel, Google Sheets, and
-    LibreOffice Calc.
-    """
+    """Neutralize spreadsheet formula injection (CWE-1236) in cell values."""
     if not isinstance(value, str):
         return value
     if value.startswith(_FORMULA_PREFIXES):
@@ -122,14 +114,7 @@ def sanitize_cell(value):
 
 
 def _sanitize_dataframe_for_export(frame):
-    """
-    Return a formula-injection-safe copy of a DataFrame for Excel export.
-
-    Only real DataFrames are sanitized; other objects (e.g. mocks in
-    tests, or future non-DataFrame payloads) pass through unchanged.
-    Uses DataFrame.map (pandas >= 2.1) with applymap fallback for older
-    pandas versions.
-    """
+    """Return a formula-injection-safe DataFrame copy for Excel export."""
     if isinstance(frame, pd.DataFrame):
         # Lazy getattr: frame.applymap no longer exists on pandas >= 2.1 (and
         # eager evaluation of the default would raise AttributeError before

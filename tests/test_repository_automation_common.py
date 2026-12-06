@@ -219,6 +219,17 @@ def test_load_config_empty_file(mock_read_text):
     mock_read_text.assert_called_once()
 
 
+@patch("repository_automation_common.CONFIG_PATH")
+def test_load_config_rejects_non_file(mock_config_path):
+    mock_config_path.exists.return_value = True
+    mock_config_path.is_file.return_value = False
+    mock_config_path.__str__ = lambda _self: ".github/repository-automation.yml"
+    from repository_automation_common import load_config
+
+    with pytest.raises(ValueError, match="not a regular file"):
+        load_config()
+
+
 def test_iso_day_with_value():
     known_time = dt.datetime(2024, 10, 15, 12, 30, 45, tzinfo=dt.UTC)
     assert iso_day(known_time) == "2024-10-15"

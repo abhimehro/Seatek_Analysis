@@ -88,14 +88,16 @@ def test_read_file_safe_non_regular_file(filepath):
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFO creation unavailable")
-def test_read_file_safe_rejects_fifo():
+def test_rejects_fifo():
     """Reject a FIFO via fd checks instead of hanging on open/read."""
     fifo_path = "test_toctou.fifo"
     if os.path.exists(fifo_path):
         os.remove(fifo_path)
     os.mkfifo(fifo_path)
     try:
-        assert read_file_safe(fifo_path) == []
+        result = read_file_safe(fifo_path)
+        if result != []:
+            raise AssertionError(f"expected [], got {result!r}")
     finally:
         if os.path.exists(fifo_path):
             os.remove(fifo_path)

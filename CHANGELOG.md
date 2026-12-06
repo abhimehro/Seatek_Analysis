@@ -353,6 +353,7 @@
 - test: add coordinated scientific reference fixtures \(v1.0.0\) [\#1222](https://github.com/abhimehro/Seatek_Analysis/pull/1222) ([abhimehro](https://github.com/abhimehro))
 - fix: eliminate R analysis source-time side effects [\#1221](https://github.com/abhimehro/Seatek_Analysis/pull/1221) ([abhimehro](https://github.com/abhimehro))
 - fix\(parallel\): fail on mclapply try-error/NULL worker results [\#1217](https://github.com/abhimehro/Seatek_Analysis/pull/1217) ([abhimehro](https://github.com/abhimehro))
+- docs: add Seatek Analysis security model [\#1214](https://github.com/abhimehro/Seatek_Analysis/pull/1214) ([abhimehro](https://github.com/abhimehro))
 - fix: age merged branches by commit time, not pathspec [\#1203](https://github.com/abhimehro/Seatek_Analysis/pull/1203) ([cursor[bot]](https://github.com/apps/cursor))
 - security: neutralize spreadsheet formula injection in Excel exports \(CWE-1236\) [\#1192](https://github.com/abhimehro/Seatek_Analysis/pull/1192) ([abhimehro](https://github.com/abhimehro))
 - security\(ci\): pin actions/first-interaction@v3 to commit SHA in greetings.yml [\#1191](https://github.com/abhimehro/Seatek_Analysis/pull/1191) ([abhimehro](https://github.com/abhimehro))

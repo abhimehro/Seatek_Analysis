@@ -221,8 +221,8 @@ def test_load_config_empty_file(mock_read_text):
 
 @patch("repository_automation_common.CONFIG_PATH")
 def test_load_config_rejects_non_file(mock_config_path):
-    mock_config_path.exists.return_value = True
-    mock_config_path.is_file.return_value = False
+    mock_config_path.exists = MagicMock(return_value=True)
+    mock_config_path.is_file = MagicMock(return_value=False)
     mock_config_path.__str__ = lambda _self: ".github/repository-automation.yml"
     from repository_automation_common import load_config
 

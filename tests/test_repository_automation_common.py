@@ -223,9 +223,11 @@ def test_load_config_rejects_non_file(tmp_path):
     import repository_automation_common as rac
 
     # Point CONFIG_PATH at a directory so is_file() is False without mocks.
-    with patch.object(rac, "CONFIG_PATH", tmp_path):
-        with pytest.raises(ValueError, match="not a regular file"):
-            rac.load_config()
+    with (
+        patch.object(rac, "CONFIG_PATH", tmp_path),
+        pytest.raises(ValueError, match="not a regular file"),
+    ):
+        rac.load_config()
 
 
 def test_iso_day_with_value():

@@ -246,7 +246,14 @@ is a regular file using `os.path.isfile()` or
 contents, especially in security wrappers designed to read untrusted files
 safely.
 
+## 2026-11-01 - [Unsafe Dynamic Code Execution in Tests via eval(parse())]
+
+**Vulnerability:** In `tests/testthat/test-execute_tasks_parallel.R`, tests mocked function behavior by deparsing function bodies into strings, performing string substitutions (`gsub`), and evaluating the resulting text using `eval(parse(text = ...))`. This anti-pattern can lead to code injection vulnerabilities, unpredictable test behavior, and dangerous precedents that risk leaking into production code.
+**Learning:** String-based function patching with `eval(parse(text = ...))` is error-prone, bypasses static analysis, and creates execution risks. Modern test frameworks provide safe, structured mocking mechanisms such as `testthat::with_mocked_bindings()`.
+**Prevention:** Always use safe, lexical/environment-based mocking utilities like `testthat::with_mocked_bindings()` to mock functions and namespace bindings rather than deparsing and dynamically re-evaluating source strings.
+
 ## 2026-11-11 - Prevent TOCTOU (Time-of-Check to Time-of-Use) Vulnerabilities in File Reads
 **Vulnerability:** A file existence check (`os.path.isfile`) followed by a subsequent `open` call creates a race condition where a malicious actor can swap the file for a special file (e.g., a FIFO) between the two calls, causing the application to hang or behave unpredictably (Denial of Service).
 **Learning:** Checking for file properties (like whether it is a regular file) using paths is inherently vulnerable to race conditions if the file is then opened using that path.
-**Prevention:** Use `os.open` with `O_RDONLY | O_NONBLOCK | O_NOFOLLOW` flags to obtain a file descriptor securely without blocking or following symlinks. Then, use `os.fstat(fd)` to verify the file's type (e.g., `stat.S_ISREG`) using the file descriptor itself before proceeding to read via `os.fdopen()`.
+**Prevention:** Use `os.open` with `O_RDONLY | O_NONBLOCK | O_NOFOLLOW` flags to obtain a file descriptor securely without blocking or following symlinks. Then, use `os.fstat(fd)` to verify the file's type (e.g., `stat.S_ISREG`) using the file descriptor itself before proceeding to read via `os.fdopen()`. On platforms lacking those flags, `os.fstat`/`S_ISREG` still rejects non-regular files after open; FIFO non-blocking and final-component symlink refusal require the POSIX flags.
+

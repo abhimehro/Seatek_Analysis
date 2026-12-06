@@ -8,11 +8,15 @@ sys.path.insert(
     0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../.github/scripts"))
 )
 
+import json
+
 import pytest
 from repository_automation_common import (
     _remove_heuristic_secrets,
     command_env,
+    enforce_result,
     filter_env_securely,
+    gh_json,
     is_commit_sha,
     iso_day,
     now_utc,
@@ -342,8 +346,7 @@ def test_task_dir(tmp_path):
 
 
 def test_enforce_result_missing_file(tmp_path, capsys):
-    from repository_automation_common import enforce_result
-
+    """Test enforce_result reports error and exits 1 when result file is missing."""
     missing_path = tmp_path / "nonexistent" / "result.json"
     result = enforce_result(str(missing_path))
 
@@ -360,12 +363,13 @@ def test_enforce_result_missing_file(tmp_path, capsys):
         ("success", 0),
         ("warning", 0),
         ("skipped", 0),
+        ("unknown_status", 0),
         (None, 0),
     ],
 )
 def test_enforce_result_statuses(tmp_path, status, expected_exit_code):
+    """Test enforce_result maps status codes to appropriate exit codes."""
     import json
-    from repository_automation_common import enforce_result
 
     result_file = tmp_path / "result.json"
     data = {}
@@ -375,3 +379,134 @@ def test_enforce_result_statuses(tmp_path, status, expected_exit_code):
 
     exit_code = enforce_result(str(result_file))
     assert exit_code == expected_exit_code
+
+
+@patch("repository_automation_common.run_process")
+def test_gh_json_invalid_json_raises_decode_error(mock_run_process):
+    """Test gh_json raises JSONDecodeError when output is invalid JSON."""
+    mock_proc = MagicMock()
+    mock_proc.returncode = 0
+    mock_proc.stdout = "not valid json {["
+    mock_proc.stderr = ""
+    mock_run_process.return_value = mock_proc
+
+    with pytest.raises(json.JSONDecodeError):
+        gh_json(["repo", "view"])
+
+    mock_run_process.assert_called_once()
+
+
+@patch("repository_automation_common.run_process")
+def test_gh_json_success(mock_run_process):
+    """Test gh_json successfully decodes valid JSON."""
+    mock_proc = MagicMock()
+    mock_proc.returncode = 0
+    mock_proc.stdout = '{"name": "test-repo", "stars": 42}\n'
+    mock_proc.stderr = ""
+    mock_run_process.return_value = mock_proc
+
+    result = gh_json(["repo", "view"])
+    assert result == {"name": "test-repo", "stars": 42}
+    mock_run_process.assert_called_once()
+
+
+@patch("repository_automation_common.run_process")
+def test_gh_json_empty_output_returns_default(mock_run_process):
+    """Test gh_json returns default when stdout is empty."""
+    mock_proc = MagicMock()
+    mock_proc.returncode = 0
+    mock_proc.stdout = "   \n"
+    mock_proc.stderr = ""
+    mock_run_process.return_value = mock_proc
+
+    result = gh_json(["issue", "list"], default=[])
+    assert result == []
+    mock_run_process.assert_called_once()
+
+
+@patch("repository_automation_common.run_process")
+def test_gh_json_nonzero_exit_raises_runtime_error(mock_run_process):
+    """Test gh_json raises RuntimeError on non-zero exit when default is None."""
+    mock_proc = MagicMock()
+    mock_proc.returncode = 1
+    mock_proc.stdout = ""
+    mock_proc.stderr = "graphql error: unauthorized"
+    mock_run_process.return_value = mock_proc
+
+    with pytest.raises(RuntimeError, match="graphql error: unauthorized"):
+        gh_json(["api", "graphql"])
+
+    mock_run_process.assert_called_once()
+
+
+@patch("repository_automation_common.warn_on_failure")
+@patch("repository_automation_common.run_process")
+def test_gh_json_nonzero_exit_returns_default(mock_run_process, mock_warn):
+    """Test gh_json warns and returns default on non-zero exit when default is provided."""
+    mock_proc = MagicMock()
+    mock_proc.returncode = 1
+    mock_proc.stdout = ""
+    mock_proc.stderr = "api error"
+    mock_run_process.return_value = mock_proc
+
+    result = gh_json(["issue", "list"], default={"items": []})
+    assert result == {"items": []}
+    mock_run_process.assert_called_once()
+    mock_warn.assert_called_once_with("gh", ["issue", "list"], mock_proc)
+
+
+def test_command_block_all_fields():
+    from repository_automation_common import command_block
+
+    entry = {
+        "name": "lint_check",
+        "exit_code": 0,
+        "stdout": "  All checks passed!  \n",
+        "stderr": "  Warning: deprecation  \n",
+    }
+    expected = (
+        "- **lint_check** -> exit `0`\n"
+        "```text\n"
+        "All checks passed!\n"
+        "```\n"
+        "```text\n"
+        "Warning: deprecation\n"
+        "```"
+    )
+    assert command_block(entry) == expected
+
+
+def test_command_block_no_output():
+    from repository_automation_common import command_block
+
+    entry = {
+        "name": "quick_cmd",
+        "exit_code": 1,
+    }
+    assert command_block(entry) == "- **quick_cmd** -> exit `1`"
+
+
+def test_command_block_stdout_only():
+    from repository_automation_common import command_block
+
+    entry = {
+        "name": "test_cmd",
+        "exit_code": 0,
+        "stdout": "Success output\n",
+        "stderr": "",
+    }
+    expected = "- **test_cmd** -> exit `0`\n```text\nSuccess output\n```"
+    assert command_block(entry) == expected
+
+
+def test_command_block_stderr_only():
+    from repository_automation_common import command_block
+
+    entry = {
+        "name": "fail_cmd",
+        "exit_code": 2,
+        "stdout": "",
+        "stderr": "Error: bad input\n",
+    }
+    expected = "- **fail_cmd** -> exit `2`\n```text\nError: bad input\n```"
+    assert command_block(entry) == expected

@@ -79,11 +79,21 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 CWD_REALPATH = os.path.realpath(os.getcwd())
 CWD_REALPATH_PLUS_SEP = os.path.join(CWD_REALPATH, "")
 
+# SECURITY: Prefer POSIX open flags that refuse final-component symlinks and
+# avoid blocking on FIFOs. They are absent on some platforms (notably Windows);
+# when missing, open still proceeds and os.fstat/S_ISREG rejects non-regular
+# files, but FIFO non-blocking and O_NOFOLLOW hardening are unavailable there.
+_SAFE_OPEN_FLAGS = os.O_RDONLY
+if hasattr(os, "O_NONBLOCK"):
+    _SAFE_OPEN_FLAGS |= os.O_NONBLOCK
+if hasattr(os, "O_NOFOLLOW"):
+    _SAFE_OPEN_FLAGS |= os.O_NOFOLLOW
+
 
 def _read_fd_securely(fd):
-    """
-    Helper function to securely read a file descriptor after verifying it is a regular file.
-    Takes ownership of the file descriptor and ensures it is closed.
+    """Read a owned fd after verifying it refers to a regular file.
+
+    Closes the descriptor on all paths. Callers must not use ``fd`` afterward.
     """
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -96,13 +106,12 @@ def _read_fd_securely(fd):
             pass
         raise
 
-    # SECURITY: Prevent Out-Of-Memory (OOM) DoS attacks by limiting file size
-    # To avoid TOCTOU vulnerability, we read up to MAX_FILE_SIZE + 1 bytes.
+    # SECURITY: Cap read size to prevent OOM; use the already-opened fd so the
+    # regular-file check cannot race with a path swap before read.
     with os.fdopen(fd, "r", encoding="utf-8") as f:
         content = f.read(MAX_FILE_SIZE + 1)
         if len(content) > MAX_FILE_SIZE:
             return []
-        # Note: readlines() logic adapted to work on strings
         return content.splitlines(True)
 
 
@@ -116,6 +125,10 @@ def read_file_safe(filepath):
     Return an empty list for empty files, null-byte paths, rejected paths,
     oversized content, or OSError, UnicodeDecodeError, or ValueError during
     path handling or reading. TypeError from unsupported path types propagates.
+
+    On POSIX, open uses O_NONBLOCK|O_NOFOLLOW when available so FIFO hangs and
+    final-component symlink swaps are refused before fstat. Platforms without
+    those flags still get the fstat regular-file gate after open.
     """
     try:
         # SECURITY: Handle null bytes in path which cause ValueError in Python 3.12+
@@ -132,13 +145,10 @@ def read_file_safe(filepath):
         ):
             return []
 
-        # SECURITY: Prevent TOCTOU DoS by using os.open and os.fstat to ensure
-        # the file is a regular file before reading it.
+        # SECURITY: Open first, then fstat the fd (not the path) so a TOCTOU
+        # swap to a FIFO/device cannot hang the reader after an isfile check.
         try:
-            fd = os.open(
-                resolved_filepath,
-                os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0),
-            )
+            fd = os.open(resolved_filepath, _SAFE_OPEN_FLAGS)
         except OSError:
             return []
 

@@ -105,7 +105,8 @@ _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n", "\v", "\f")
 
 
 def sanitize_cell(value):
-    """Neutralize spreadsheet formula injection (CWE-1236) in cell values.
+    """
+    Neutralize spreadsheet formula injection (CWE-1236) in cell values.
 
     Data sourced from untrusted Excel inputs can carry values that begin
     with =, +, -, @, or a control character; when written back to output
@@ -120,21 +121,22 @@ def sanitize_cell(value):
     return value
 
 
-def _sanitize_dataframe_for_export(df):
-    """Return a formula-injection-safe copy of a DataFrame for Excel export.
+def _sanitize_dataframe_for_export(frame):
+    """
+    Return a formula-injection-safe copy of a DataFrame for Excel export.
 
     Only real DataFrames are sanitized; other objects (e.g. mocks in
     tests, or future non-DataFrame payloads) pass through unchanged.
     Uses DataFrame.map (pandas >= 2.1) with applymap fallback for older
     pandas versions.
     """
-    if isinstance(df, pd.DataFrame):
-        # Lazy getattr: df.applymap no longer exists on pandas >= 2.1 (and
+    if isinstance(frame, pd.DataFrame):
+        # Lazy getattr: frame.applymap no longer exists on pandas >= 2.1 (and
         # eager evaluation of the default would raise AttributeError before
         # the fallback could be used), so resolve the method lazily.
-        sanitize = getattr(df, "map", None) or df.applymap
+        sanitize = getattr(frame, "map", None) or frame.applymap
         return sanitize(sanitize_cell)
-    return df
+    return frame
 
 
 def detect_outliers(df, method, abs_thr, z_thr, iqr_fac):

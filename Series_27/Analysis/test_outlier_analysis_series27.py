@@ -30,9 +30,11 @@ except ImportError:
 import pytest
 from outlier_analysis_series27 import (
     _is_safe_path,
+    _sanitize_dataframe_for_export,
     apply_corrections,
     detect_outliers,
     parse_args,
+    sanitize_cell,
     secure_filename,
 )
 
@@ -388,3 +390,52 @@ def test_parse_args_invalid_method():
         with pytest.raises(SystemExit) as exc_info:
             parse_args()
         assert exc_info.value.code == 2
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_sanitize_formula_triggers():
+    """Leading formula trigger characters must be neutralized (CWE-1236)."""
+    assert sanitize_cell("=cmd|/c calc") == "'=cmd|/c calc"  # nosec B101
+    assert sanitize_cell("+SUM(A1:A2)") == "'+SUM(A1:A2)"  # nosec B101
+    assert sanitize_cell("-2+3|cmd") == "'-2+3|cmd"  # nosec B101
+    assert sanitize_cell("@SUM(A1)") == "'@SUM(A1)"  # nosec B101
+    # Control-character smuggling (newline, tab, CR)
+    assert sanitize_cell("\n=HYPERLINK('http://evil')") == (
+        "'\n=HYPERLINK('http://evil')"
+    )  # nosec B101
+    assert sanitize_cell("\t=1+1") == "'\t=1+1"  # nosec B101
+    assert sanitize_cell("\r=1+1") == "'\r=1+1"  # nosec B101
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_sanitize_cell_passthrough():
+    """Non-formula values pass through sanitize_cell unchanged."""
+    assert sanitize_cell("normal value") == "normal value"  # nosec B101
+    # Trigger char must be leading; embedded equals are fine
+    assert sanitize_cell("a = b") == "a = b"  # nosec B101
+    assert sanitize_cell(42) == 42  # nosec B101
+    assert sanitize_cell(3.14) == 3.14  # nosec B101
+    assert sanitize_cell(None) is None  # nosec B101
+    assert not sanitize_cell("")  # nosec B101
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_sanitize_dataframe_export():
+    """DataFrame export sanitization covers formulas and passthrough."""
+    frame = pd.DataFrame(
+        {
+            "a": ["=cmd", "normal", 42, None, "+SUM(A1)", "\n=1+1"],
+            "b": ["plain", "-1", "text", 0, "@x", "ok"],
+        }
+    )
+    out = _sanitize_dataframe_for_export(frame)
+    assert out["a"][0] == "'=cmd"  # nosec B101
+    assert out["a"][1] == "normal"  # nosec B101
+    assert out["a"][2] == 42  # nosec B101
+    assert out["a"][4] == "'+SUM(A1)"  # nosec B101
+    assert out["a"][5] == "'\n=1+1"  # nosec B101
+    assert out["b"][1] == "'-1"  # nosec B101
+    assert out["b"][4] == "'@x"  # nosec B101
+    # Non-DataFrame objects pass through unchanged
+    sentinel = object()
+    assert _sanitize_dataframe_for_export(sentinel) is sentinel  # nosec B101

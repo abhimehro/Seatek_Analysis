@@ -251,3 +251,17 @@ safely.
 **Vulnerability:** In `tests/testthat/test-execute_tasks_parallel.R`, tests mocked function behavior by deparsing function bodies into strings, performing string substitutions (`gsub`), and evaluating the resulting text using `eval(parse(text = ...))`. This anti-pattern can lead to code injection vulnerabilities, unpredictable test behavior, and dangerous precedents that risk leaking into production code.
 **Learning:** String-based function patching with `eval(parse(text = ...))` is error-prone, bypasses static analysis, and creates execution risks. Modern test frameworks provide safe, structured mocking mechanisms such as `testthat::with_mocked_bindings()`.
 **Prevention:** Always use safe, lexical/environment-based mocking utilities like `testthat::with_mocked_bindings()` to mock functions and namespace bindings rather than deparsing and dynamically re-evaluating source strings.
+
+## 2026-11-11 - [Prevent TOCTOU in File Reads]
+
+**Vulnerability:** A path-based `os.path.isfile` check followed by
+`open()` races: an attacker can swap the target for a FIFO between the
+two calls and hang the reader (Denial of Service).
+**Learning:** File-type checks against a path are not safe if a later
+`open()` uses that same path; the type can change in between.
+**Prevention:** Open with `os.open(..., O_RDONLY | O_NONBLOCK |
+O_NOFOLLOW)` when available, verify `stat.S_ISREG(os.fstat(fd).st_mode)`,
+then read via `os.fdopen(fd)`. Without those POSIX flags, `fstat` still
+rejects non-regular files after open, but FIFO non-blocking and
+final-component symlink refusal need the flags.
+

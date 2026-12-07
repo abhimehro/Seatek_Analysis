@@ -67,6 +67,23 @@ def test_detect_outliers_zscore_real():
 @pytest.mark.skipif(
     not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
 )
+def test_detect_outliers_zscore_constant_series():
+    """Zero std must not flag every row. 0 >= 0 would otherwise match all."""
+    flat = pd.DataFrame({"Difference": [1.0, 1.0, 1.0]})
+    result = detect_outliers(flat, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5)
+    assert result.empty
+    assert list(result.columns) == ["Difference"]
+
+    single = pd.DataFrame({"Difference": [5.0]})
+    single_result = detect_outliers(
+        single, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5
+    )
+    assert single_result.empty
+
+
+@pytest.mark.skipif(
+    not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
+)
 def test_detect_outliers_iqr_real():
     # IQR method
     data = [10, 10.1, 10.2, 10, 9.9, 10, 10, 10, 20]
@@ -113,7 +130,8 @@ def test_detect_outliers_zscore_mock():
     mock_col = MagicMock()
     mock_df.__getitem__.return_value = mock_col
 
-    # In code: return df[(col - col.mean()).abs() >= z_thr * col.std()]
+    # In code: centered = (col - col.mean()).abs(); std = col.std();
+    # numeric zero/NaN std returns an empty frame before the comparison.
     mock_mean = MagicMock()
     mock_col.mean.return_value = mock_mean
     mock_diff = MagicMock()

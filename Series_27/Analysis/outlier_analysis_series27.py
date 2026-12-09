@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
+LOGGER = logging.getLogger(__name__)
 
 
 class CustomHelpFormatter(
@@ -78,6 +79,13 @@ _MAX_FILENAME_LEN = 128
 
 # ⚡ Bolt: Pre-compile regex for secure_filename to avoid compilation overhead on every call
 SECURE_FILENAME_PATTERN = re.compile(r"[^A-Za-z0-9_\.\- ]")
+YEAR_PAIR_PATTERN = re.compile(
+    r"^\s*(\d{4})\s*\(Y\d{2}\)\s+to\s+(\d{4})\s*\(Y\d{2}\)\s*$"
+)
+
+
+class YearPairParseError(ValueError):
+    """Raised when Year_Pair values do not match '<year> (Yxx) to <year> (Yxx)'."""
 
 
 def secure_filename(filename: str) -> str:
@@ -156,14 +164,27 @@ def detect_outliers(df, method, abs_thr, z_thr, iqr_fac):
     raise ValueError(f"Unknown method: {method}")
 
 
+def _report_unparsed_year_pairs(year_pairs, valid_mask):
+    unparsed_year_pairs = year_pairs[~valid_mask]
+    examples = ", ".join(repr(value) for value in unparsed_year_pairs.head(5))
+    message = (
+        f"Unable to parse {len(unparsed_year_pairs)} of {len(year_pairs)} "
+        f"Year_Pair values; examples: {examples}"
+    )
+    LOGGER.error(message)
+    raise YearPairParseError(message)
+
+
 def prepare_outliers_df(outliers):
     """Group outliers by target sheet to batch Excel I/O and prevent overriding corrections."""
     if not outliers.empty:
         # ⚡ Bolt: Replace .str.findall() with .str.extract() to avoid O(N) intermediate Python list allocations
         extracted_years = (
-            outliers["Year_Pair"].astype(str).str.extract(r"(\d{4})\D+(\d{4})")
+            outliers["Year_Pair"].astype(str).str.extract(YEAR_PAIR_PATTERN)
         )
         valid_mask = extracted_years.notna().all(axis=1)
+        if not valid_mask.all():
+            _report_unparsed_year_pairs(outliers["Year_Pair"], valid_mask)
 
         valid_outliers = outliers[valid_mask].copy()
 
@@ -433,7 +454,10 @@ def main():
     logging.info(f"Detected {len(outliers)} outliers using '{args.method}' method")
 
     # Group outliers by target sheet to batch Excel I/O and prevent overriding corrections
-    outliers_df = prepare_outliers_df(outliers)
+    try:
+        outliers_df = prepare_outliers_df(outliers)
+    except YearPairParseError:
+        sys.exit(1)
 
     # Apply corrections and write to disk
     corr_df = apply_corrections(file_buffer, args.input, args.output, outliers_df)

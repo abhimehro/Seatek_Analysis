@@ -194,7 +194,7 @@ def test_load_config_with_automation(mock_read_text):
     result = load_config()
 
     assert result == {"enabled": True, "key": "value"}
-    mock_read_text.assert_called_once()
+    mock_read_text.assert_called_once_with(encoding="utf-8")
 
 
 @patch("repository_automation_common.Path.read_text")
@@ -205,7 +205,7 @@ def test_load_config_without_automation(mock_read_text):
     result = load_config()
 
     assert result == {}
-    mock_read_text.assert_called_once()
+    mock_read_text.assert_called_once_with(encoding="utf-8")
 
 
 @patch("repository_automation_common.Path.read_text")
@@ -216,7 +216,18 @@ def test_load_config_empty_file(mock_read_text):
     result = load_config()
 
     assert result == {}
-    mock_read_text.assert_called_once()
+    mock_read_text.assert_called_once_with(encoding="utf-8")
+
+
+def test_load_config_rejects_non_file(tmp_path):
+    import repository_automation_common as rac
+
+    # Point CONFIG_PATH at a directory so is_file() is False without mocks.
+    with (
+        patch.object(rac, "CONFIG_PATH", tmp_path),
+        pytest.raises(ValueError, match="not a regular file"),
+    ):
+        rac.load_config()
 
 
 def test_iso_day_with_value():
@@ -347,12 +358,13 @@ def test_task_dir(tmp_path):
 
 def test_enforce_result_missing_file(tmp_path, capsys):
     """Test enforce_result reports error and exits 1 when result file is missing."""
-    missing_path = tmp_path / "nonexistent" / "result.json"
-    result = enforce_result(str(missing_path))
+    with patch("repository_automation_common.OUTPUT_ROOT", tmp_path):
+        missing_path = tmp_path / "nonexistent" / "result.json"
+        result = enforce_result(str(missing_path))
 
     assert result == 1
     captured = capsys.readouterr()
-    assert f"Missing task result: {missing_path}" in captured.out
+    assert f"Missing task result: {missing_path.resolve()}" in captured.out
 
 
 @pytest.mark.parametrize(
@@ -375,10 +387,30 @@ def test_enforce_result_statuses(tmp_path, status, expected_exit_code):
     data = {}
     if status is not None:
         data["status"] = status
-    result_file.write_text(json.dumps(data))
+    result_file.write_text(json.dumps(data), encoding="utf-8")
 
-    exit_code = enforce_result(str(result_file))
+    with patch("repository_automation_common.OUTPUT_ROOT", tmp_path):
+        exit_code = enforce_result(str(result_file))
     assert exit_code == expected_exit_code
+
+
+def test_enforce_result_rejects_path_outside_output_root(tmp_path, capsys):
+    """CLI paths must stay under OUTPUT_ROOT (CWE-22)."""
+    import json
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    result_file = outside / "result.json"
+    result_file.write_text(json.dumps({"status": "success"}), encoding="utf-8")
+    output_root = tmp_path / "automation-output"
+    output_root.mkdir()
+
+    with patch("repository_automation_common.OUTPUT_ROOT", output_root):
+        exit_code = enforce_result(str(result_file))
+
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "outside automation output" in captured.out
 
 
 @patch("repository_automation_common.run_process")

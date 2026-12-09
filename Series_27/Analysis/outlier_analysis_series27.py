@@ -106,6 +106,32 @@ def secure_filename(filename: str) -> str:
     return filename if filename else "unnamed"
 
 
+# Characters that mark a cell as a formula in Excel/Sheets/LibreOffice.
+# A leading apostrophe is the standard neutralizer: it forces the cell to
+# be treated as text by every major spreadsheet application.
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n", "\v", "\f")
+
+
+def sanitize_cell(value):
+    """Neutralize spreadsheet formula injection (CWE-1236) in cell values."""
+    if not isinstance(value, str):
+        return value
+    if value.startswith(_FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
+def _sanitize_dataframe_for_export(frame):
+    """Return a formula-injection-safe DataFrame copy for Excel export."""
+    if isinstance(frame, pd.DataFrame):
+        # Lazy getattr: frame.applymap no longer exists on pandas >= 2.1 (and
+        # eager evaluation of the default would raise AttributeError before
+        # the fallback could be used), so resolve the method lazily.
+        sanitize = getattr(frame, "map", None) or frame.applymap
+        return sanitize(sanitize_cell)
+    return frame
+
+
 def detect_outliers(df, method, abs_thr, z_thr, iqr_fac):
     """Detects outliers in a DataFrame based on a specified method.
 
@@ -252,6 +278,7 @@ def _process_single_sheet(df_raw, sheet, group, input_path, output_dir):
         }
     )
 
+    df_raw = _sanitize_dataframe_for_export(df_raw)
     df_raw.to_excel(out_file, sheet_name=sheet, index=False)
     return new_corrections
 
@@ -436,6 +463,7 @@ def main():
     corr_df = apply_corrections(file_buffer, args.input, args.output, outliers_df)
 
     corr_file = os.path.join(args.output, "corrections_summary.xlsx")
+    corr_df = _sanitize_dataframe_for_export(corr_df)
     corr_df.to_excel(corr_file, index=False)
     logging.info(f"Saved corrections summary to '{corr_file}'")
 

@@ -163,14 +163,21 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 _missing_open_flags_logged = False
 
 
-def _hotspot_line_count(path_str: str) -> int | None:
-    """Return a bounded line count for a regular file, or ``None`` when unsafe."""
-    global _missing_open_flags_logged
-    if "\0" in path_str:
+def _resolved_path_within_root(path_str: str) -> str | None:
+    """Return the real path when it stays inside ROOT; otherwise ``None``."""
+    resolved_path = os.path.realpath(path_str)
+    root_path = os.path.realpath(str(ROOT))
+    root_path_plus_sep = os.path.join(root_path, "")
+    if not resolved_path.startswith(root_path_plus_sep) and resolved_path != root_path:
         return None
+    return resolved_path
 
+
+def _hotspot_open_flags() -> int | None:
+    """Return secure open flags, or ``None`` when POSIX flags are unavailable."""
+    global _missing_open_flags_logged
     try:
-        flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+        return os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
     except AttributeError:
         if not _missing_open_flags_logged:
             _missing_open_flags_logged = True
@@ -180,15 +187,19 @@ def _hotspot_line_count(path_str: str) -> int | None:
             )
         return None
 
+
+def _bounded_regular_file_line_count(path_str: str, flags: int) -> int | None:
+    """Open ``path_str`` securely and return a bounded line count."""
     try:
+        # O_NOFOLLOW refuses final-component symlinks even when the realpath
+        # target is inside ROOT. Escape symlinks are blocked earlier.
         file_descriptor = os.open(path_str, flags)
         try:
-            file_stat = os.fstat(file_descriptor)
-            if not stat.S_ISREG(file_stat.st_mode):
+            if not stat.S_ISREG(os.fstat(file_descriptor).st_mode):
                 return None
-            with os.fdopen(file_descriptor, "rb") as file:
+            with os.fdopen(file_descriptor, "rb") as file_handle:
                 file_descriptor = -1
-                content = file.read(MAX_FILE_SIZE + 1)
+                content = file_handle.read(MAX_FILE_SIZE + 1)
             if len(content) > MAX_FILE_SIZE:
                 return None
             return content.count(b"\n") + 1
@@ -197,6 +208,18 @@ def _hotspot_line_count(path_str: str) -> int | None:
                 os.close(file_descriptor)
     except (OSError, ValueError):
         return None
+
+
+def _hotspot_line_count(path_str: str) -> int | None:
+    """Return a bounded line count for a regular file, or ``None`` when unsafe."""
+    if "\0" in path_str:
+        return None
+    if _resolved_path_within_root(path_str) is None:
+        return None
+    flags = _hotspot_open_flags()
+    if flags is None:
+        return None
+    return _bounded_regular_file_line_count(path_str, flags)
 
 
 async def _gather_line_counts(paths: list[str]) -> list[int | None]:
@@ -253,7 +276,7 @@ def fetch_latest_tags(repo_ids: set[str]) -> dict[str, str]:
 def _parse_workflow_files() -> tuple[set[str], list[dict[str, Any]]]:
     repo_ids_to_fetch = set()
     file_data = []
-    paths = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+    paths = [p for p in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")) if p.is_file()]
 
     async def read_workflow_files() -> list[str]:
         return await asyncio.gather(
@@ -662,6 +685,8 @@ def run_backlog_manager(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _read_result(path: pathlib.Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
     try:
         return json.loads(path.read_text())
     except json.JSONDecodeError:
@@ -710,9 +735,9 @@ def status_icon(status: str) -> str:
 
 # ⚡ Bolt: Helper function extracted to avoid "Large Method" rule violations when
 # replacing sequential API calls with concurrent execution via ThreadPoolExecutor.
-def fetch_daily_report_data() -> (
-    tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]
-):
+def fetch_daily_report_data() -> tuple[
+    list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]
+]:
     # ⚡ Bolt: Using ThreadPoolExecutor to run independent GitHub API calls concurrently
     # significantly reduces blocking I/O time in daily_report_lines.
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:

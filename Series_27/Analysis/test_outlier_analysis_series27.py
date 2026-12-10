@@ -211,7 +211,7 @@ def test_apply_corrections_path_traversal(tmp_path):
         result = apply_corrections(b"dummy", "dummy.xlsx", output_dir, outliers_df)
 
         # The MagicMock-based df_raw still records the to_excel call
-        assert mock_df_raw.to_excel.called, "to_excel should be invoked"
+        mock_df_raw.to_excel.assert_called()
         out_file = mock_df_raw.to_excel.call_args[0][0]
         filename = os.path.basename(out_file)
         assert "/" not in filename, f"Path traversal character / found in {filename}"
@@ -552,7 +552,7 @@ def test_process_single_sheet_unsafe_path(tmp_path):
     ) as mock_safe_path:
         result = _process_single_sheet(df_raw, sheet, group, input_path, output_dir)
         assert result is None  # nosec B101
-        mock_safe_path.assert_called_once()
+        mock_safe_path.assert_called_once_with(input_path, output_dir, "2024", sheet)
 
 
 def test_process_single_sheet_mock():

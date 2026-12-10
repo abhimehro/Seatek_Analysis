@@ -151,6 +151,50 @@ def test_main_exits_on_unparseable_year_pair(tmp_path):
     assert not (tmp_path / "corrections_summary.xlsx").exists()
 
 
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+@pytest.mark.parametrize("has_target_sheet", [False, True])
+def test_main_counts_written_corrections_from_real_workbook(
+    tmp_path, capsys, has_target_sheet
+):
+    pytest.importorskip("openpyxl")
+    workbook = tmp_path / "input.xlsx"
+    output = tmp_path / "output"
+    target = "Raw Data 1996"
+    summary = pd.DataFrame(
+        {"Year_Pair": ["1996 (Y02) to 1995 (Y01)"], "Sensor 1": [1.0]}
+    )
+    with pd.ExcelWriter(workbook, engine="openpyxl") as writer:
+        summary.to_excel(writer, sheet_name="Summary", index=False)
+        if has_target_sheet:
+            pd.DataFrame({"V1": [10.0]}).to_excel(writer, sheet_name=target, index=False)
+
+    with patch.object(
+        sys,
+        "argv",
+        [
+            "outlier_analysis_series27.py",
+            "-i",
+            str(workbook),
+            "-s",
+            "Summary",
+            "-o",
+            str(output),
+        ],
+    ):
+        main()
+
+    written = int(has_target_sheet)
+    assert (
+        f"Outliers detected: 1 | Mapped to target sheets: 1 | Corrections written: {written}"
+        in capsys.readouterr().out
+    )
+    corrections = pd.read_excel(output / "corrections_summary.xlsx")
+    assert len(corrections) == written
+    if has_target_sheet:
+        corrected = pd.read_excel(corrections.iloc[0]["CorrectedFile"], sheet_name=target)
+        assert corrected.loc[0, "V1"] == pytest.approx(9.0)
+
+
 @pytest.mark.skipif(
     not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
 )

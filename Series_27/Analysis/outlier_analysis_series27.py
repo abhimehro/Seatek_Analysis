@@ -470,9 +470,13 @@ def main():
     # Plotting
     plot_outliers(outliers, args.method, args.threshold, args.output)
 
-    # Display table
+    print(
+        f"Outliers detected: {len(outliers)} | "
+        f"Mapped to target sheets: {len(outliers_df)} | "
+        f"Corrections written: {len(corr_df)}"
+    )
     if corr_df.empty:
-        print("No outliers detected. No corrections applied.")
+        print("No corrections applied.")
     elif len(corr_df) > 20:
         print(corr_df.head(20).to_string(index=False))
         print(f"...\n[Output truncated. See '{corr_file}' for full details.]")

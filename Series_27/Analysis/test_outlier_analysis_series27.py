@@ -455,6 +455,7 @@ def test_sanitize_dataframe_export():
 
 @pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
 def test_process_single_sheet_empty(tmp_path):
+    """An empty sheet returns None before any output path is built."""
     df_empty = pd.DataFrame()
     group = pd.DataFrame(
         {
@@ -472,6 +473,7 @@ def test_process_single_sheet_empty(tmp_path):
 
 @pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
 def test_process_single_sheet_success(tmp_path):
+    """Time column dropped, offsets applied, corrections frame and export."""
     output_dir = str(tmp_path)
     input_path = "test_run.xlsx"
     sheet = "Raw Data 2024"
@@ -529,6 +531,7 @@ def test_process_single_sheet_success(tmp_path):
 
 @pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
 def test_process_single_sheet_unsafe_path(tmp_path):
+    """An unsafe output path (_get_safe_output_path -> None) skips the sheet."""
     output_dir = str(tmp_path)
     input_path = "test_run.xlsx"
     sheet = "Sheet1"
@@ -553,6 +556,7 @@ def test_process_single_sheet_unsafe_path(tmp_path):
 
 
 def test_process_single_sheet_mock():
+    """Empty-frame branch with a mocked DataFrame (runs without pandas)."""
     # Verify logic branches using mocks when pandas is mocked
     mock_df_empty = MagicMock()
     mock_df_empty.empty = True

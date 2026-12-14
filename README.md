@@ -120,7 +120,7 @@ regenerable from the source tree; neither the application nor CI reads it.
 ├── Seatek_Analysis.Rproj       # RStudio Project file.
 ├── renv.lock                   # renv lockfile for reproducible R environment.
 ├── renv/                         # renv library and activation scripts.
-├── .github/.github_changelog_generator # Changelog label config. The workflow does not load it yet.
+├── .github/.github_changelog_generator # Changelog label config.
 └── README.md                   # This file.
 ```
 

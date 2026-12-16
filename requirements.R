@@ -1,6 +1,9 @@
 # Package requirements for Seatek Analysis Project
 # Runtime (analysis): data.table, openxlsx
 # Test / lint:        testthat, lintr
+#
+# This is the explicit install entry point. Sourcing Updated_Seatek_Analysis.R
+# must NOT install packages; prefer renv::restore() in reproducible setups.
 
 install_if_missing <- function(package) {
   if (!requireNamespace(package, quietly = TRUE)) {

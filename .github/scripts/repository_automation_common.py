@@ -127,7 +127,13 @@ def iso_day(value: dt.datetime | None = None) -> str:
 
 
 def load_config() -> dict[str, Any]:
-    data = yaml.safe_load(CONFIG_PATH.read_text()) or {}
+    # Require a regular file. Missing or non-file paths (e.g. a directory)
+    # must fail closed — returning {} makes quality-assurance report
+    # success with zero commands and skips configured checks.
+    if not CONFIG_PATH.is_file():
+        raise ValueError(f"Config path is not a regular file: {CONFIG_PATH}")
+    # SECURITY: Explicit UTF-8 avoids UnicodeDecodeError DoS on non-UTF-8 locales.
+    data = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
     return data.get("automation", {})
 
 
@@ -196,6 +202,10 @@ def run_shell_command(
         exit_code = 127
         stdout = ""
         stderr = f"Command not found: {exc}"
+    except subprocess.TimeoutExpired as exc:
+        exit_code = 124
+        stdout = ""
+        stderr = f"Command timed out after {timeout} seconds: {exc}"
 
     return {
         "command": cmd_str,
@@ -282,9 +292,10 @@ def write_result(
 ) -> dict[str, Any]:
     result = build_result(task, status, summary, extra)
     directory = task_dir(task)
-    (directory / "report.md").write_text(body.rstrip() + "\n")
+    # SECURITY: Enforce UTF-8 encoding to prevent implicit encoding bugs across systems.
+    (directory / "report.md").write_text(body.rstrip() + "\n", encoding="utf-8")
     (directory / "result.json").write_text(
-        json.dumps(result, indent=2, sort_keys=True) + "\n"
+        json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     print(body)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -295,11 +306,19 @@ def write_result(
 
 
 def enforce_result(path_str: str) -> int:
-    path = Path(path_str)
-    if not path.exists():
+    # SECURITY: Contain CLI-supplied paths to OUTPUT_ROOT (CWE-22) before read.
+    path = Path(path_str).resolve()
+    output_root = OUTPUT_ROOT.resolve()
+    try:
+        path.relative_to(output_root)
+    except ValueError:
+        print(f"Result path outside automation output: {path}")
+        return 1
+    if not path.is_file():
         print(f"Missing task result: {path}")
         return 1
-    data = json.loads(path.read_text())
+    # SECURITY: Explicit UTF-8 avoids UnicodeDecodeError DoS on non-UTF-8 locales.
+    data = json.loads(path.read_text(encoding="utf-8"))
     return 1 if data.get("status") in {"failure", "needs_review"} else 0
 
 

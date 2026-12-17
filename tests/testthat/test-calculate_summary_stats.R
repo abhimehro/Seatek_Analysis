@@ -193,6 +193,34 @@ test_that("add_pct_nonmissing returns NA, not Inf/NaN, when results_count is 0",
   expect_false(any(is.infinite(res_df$full_pct_nonmissing)))
 })
 
+test_that("aggregate_metric_stats rejects empty or unknown metrics clearly", {
+  dt <- data.table::data.table(
+    Year = c("1995", "1996"),
+    Sensor = c("Sensor01", "Sensor01"),
+    full = c(100, 200)
+  )
+  expect_error(
+    aggregate_metric_stats(dt, character(0)),
+    "'metrics' must be a non-empty character vector"
+  )
+  expect_error(
+    aggregate_metric_stats(dt, c("full", "fulll")),
+    "unknown metric column\\(s\\): fulll"
+  )
+})
+
+test_that("add_pct_nonmissing requires a full_count column", {
+  dt <- data.table::data.table(Sensor = "Sensor01", first10_count = 2L)
+  expect_error(
+    add_pct_nonmissing(dt, results_count = 2),
+    "must contain a 'full_count' column"
+  )
+  expect_error(
+    add_pct_nonmissing(as.data.frame(dt), results_count = 2),
+    "must contain a 'full_count' column"
+  )
+})
+
 test_that("calculate_summary_stats handles a single sensor", {
   mock_results <- list(
     "1995" = data.table::data.table(Sensor = "Sensor01", full = 10),

@@ -536,6 +536,16 @@ generate_summary_stat_names <- function(metrics) {
 
 # Aggregate summary statistics per metric, grouped by Sensor
 aggregate_metric_stats <- function(all_stats_dt, metrics) {
+  if (!is.character(metrics) || length(metrics) == 0) {
+    stop("aggregate_metric_stats: 'metrics' must be a non-empty character vector")
+  }
+  unknown <- setdiff(metrics, names(all_stats_dt))
+  if (length(unknown) > 0) {
+    stop(sprintf(
+      "aggregate_metric_stats: unknown metric column(s): %s",
+      paste(unknown, collapse = ", ")
+    ))
+  }
   # ⚡ Bolt: Use lapply(.SD) natively grouped by Sensor to bypass the expensive
   # melt -> aggregate -> melt -> dcast pipeline, reducing memory allocation.
   # ⚡ Bolt: Use keyby = "Sensor" to ensure the output is sorted like dcast.
@@ -556,6 +566,9 @@ aggregate_metric_stats <- function(all_stats_dt, metrics) {
 # Add percent non-missing for the 'full' metric. A zero results_count yields
 # NA (never Inf/NaN).
 add_pct_nonmissing <- function(summary_wide, results_count) {
+  if (!"full_count" %in% names(summary_wide)) {
+    stop("add_pct_nonmissing: 'summary_wide' must contain a 'full_count' column")
+  }
   pct <- if (results_count > 0) {
     100 * summary_wide$full_count / results_count
   } else {

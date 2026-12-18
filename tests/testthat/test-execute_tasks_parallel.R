@@ -1,5 +1,8 @@
 library(testthat)
 
+xlsx_a <- "a.xlsx"
+xlsx_b <- "b.xlsx"
+
 test_that("execute_tasks_parallel handles empty task list", {
   res <- execute_tasks_parallel(list(), function(x) x)
   expect_equal(res, list())
@@ -64,8 +67,8 @@ test_that("execute_tasks_parallel reports mclapply failures with paths", {
   environment(local_env$execute_tasks_parallel) <- local_env
 
   tasks <- list(
-    list(out_raw = "a.xlsx"),
-    list(out_raw = "b.xlsx")
+    list(out_raw = xlsx_a),
+    list(out_raw = xlsx_b)
   )
   failed_result <- structure(
     "Error in write.xlsx : disk full\n",
@@ -76,12 +79,12 @@ test_that("execute_tasks_parallel reports mclapply failures with paths", {
     {
       err <- expect_error(
         local_env$execute_tasks_parallel(tasks, identity),
-        "b.xlsx: Error in write.xlsx : disk full"
+        paste0(xlsx_b, ": Error in write.xlsx : disk full")
       )
       expect_match(conditionMessage(err), "1 of 2")
     },
     mclapply = function(...) {
-      list("a.xlsx", failed_result)
+      list(xlsx_a, failed_result)
     },
     .package = "parallel"
   )
@@ -116,12 +119,12 @@ test_that("execute_tasks_parallel reports mclapply errors per task", {
   environment(local_env$execute_tasks_parallel) <- local_env
 
   tasks <- list(
-    list(out_raw = "a.xlsx"),
-    list(out_raw = "b.xlsx"),
+    list(out_raw = xlsx_a),
+    list(out_raw = xlsx_b),
     list(out_raw = "c.xlsx")
   )
   task_func <- function(task) {
-    if (task$out_raw == "b.xlsx") {
+    if (task$out_raw == xlsx_b) {
       stop("disk full")
     }
     task$out_raw
@@ -131,10 +134,10 @@ test_that("execute_tasks_parallel reports mclapply errors per task", {
     {
       err <- expect_error(
         local_env$execute_tasks_parallel(tasks, task_func),
-        "b.xlsx: disk full"
+        paste0(xlsx_b, ": disk full")
       )
       expect_match(conditionMessage(err), "1 of 3")
-      expect_false(grepl("a.xlsx|c.xlsx", conditionMessage(err)))
+      expect_false(grepl(paste0(xlsx_a, "|c.xlsx"), conditionMessage(err)))
     },
     mclapply = function(X, FUN, ...) lapply(X, FUN), # nolint: object_name_linter
     .package = "parallel"

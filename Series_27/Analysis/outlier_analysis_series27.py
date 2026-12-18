@@ -147,7 +147,13 @@ def detect_outliers(df, method, abs_thr, z_thr, iqr_fac):
     if method == "abs":
         return df[col.abs() >= abs_thr]
     if method == "zscore":
-        return df[(col - col.mean()).abs() >= z_thr * col.std()]
+        # NOTE: `abs(x - mean) >= z_thr * std` is true for every row when std
+        # is 0 (0 >= 0). A constant series has no z-score outliers.
+        centered = (col - col.mean()).abs()
+        std = col.std()
+        if isinstance(std, (int, float)) and (std == 0 or std != std):
+            return df.iloc[0:0]
+        return df[centered >= z_thr * std]
     if method == "iqr":
         q1, q3 = col.quantile([0.25, 0.75])
         iqr = q3 - q1

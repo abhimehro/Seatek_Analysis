@@ -13,6 +13,7 @@
 
 **Closed issues:**
 
+- Daily QA & Agentic Review — 2026-12-16 [\#1261](https://github.com/abhimehro/Seatek_Analysis/issues/1261)
 - Daily QA & Agentic Review — 2026-12-06 [\#1237](https://github.com/abhimehro/Seatek_Analysis/issues/1237)
 - \[repo-automation\] Daily Status Report - 2026-11-30 [\#1219](https://github.com/abhimehro/Seatek_Analysis/issues/1219)
 - \[repo-automation\] Daily Status Report - 2026-11-29 [\#1213](https://github.com/abhimehro/Seatek_Analysis/issues/1213)
@@ -257,6 +258,7 @@
 
 **Merged pull requests:**
 
+- refactor: split calculate\_summary\_stats into guarded helpers \(recovers \#1161\) [\#1259](https://github.com/abhimehro/Seatek_Analysis/pull/1259) ([abhimehro](https://github.com/abhimehro))
 - test: parse scientific-reference expected.json in R fixtures [\#1223](https://github.com/abhimehro/Seatek_Analysis/pull/1223) ([abhimehro](https://github.com/abhimehro))
 - test: add coordinated scientific reference fixtures \(v1.0.0\) [\#1222](https://github.com/abhimehro/Seatek_Analysis/pull/1222) ([abhimehro](https://github.com/abhimehro))
 - fix: eliminate R analysis source-time side effects [\#1221](https://github.com/abhimehro/Seatek_Analysis/pull/1221) ([abhimehro](https://github.com/abhimehro))

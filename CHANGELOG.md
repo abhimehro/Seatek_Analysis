@@ -259,6 +259,7 @@
 **Merged pull requests:**
 
 - refactor: split calculate\_summary\_stats into guarded helpers \(recovers \#1161\) [\#1259](https://github.com/abhimehro/Seatek_Analysis/pull/1259) ([abhimehro](https://github.com/abhimehro))
+- test\(series27\): cover \_process\_single\_sheet and repair the path-traversal test mocks \(recovers \#1120\) [\#1244](https://github.com/abhimehro/Seatek_Analysis/pull/1244) ([abhimehro](https://github.com/abhimehro))
 - test: parse scientific-reference expected.json in R fixtures [\#1223](https://github.com/abhimehro/Seatek_Analysis/pull/1223) ([abhimehro](https://github.com/abhimehro))
 - test: add coordinated scientific reference fixtures \(v1.0.0\) [\#1222](https://github.com/abhimehro/Seatek_Analysis/pull/1222) ([abhimehro](https://github.com/abhimehro))
 - fix: eliminate R analysis source-time side effects [\#1221](https://github.com/abhimehro/Seatek_Analysis/pull/1221) ([abhimehro](https://github.com/abhimehro))

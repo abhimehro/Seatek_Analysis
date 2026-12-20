@@ -1,5 +1,18 @@
 library(testthat)
 
+xlsx_a <- "a.xlsx"
+xlsx_b <- "b.xlsx"
+
+executor_for_os <- function(os_type) {
+  # Mask .Platform in a fresh environment without changing global or base state.
+  local_env <- new.env(parent = globalenv())
+  local_env$.Platform <- .Platform
+  local_env$.Platform$OS.type <- os_type
+  execute <- execute_tasks_parallel
+  environment(execute) <- local_env
+  execute
+}
+
 test_that("execute_tasks_parallel handles empty task list", {
   res <- execute_tasks_parallel(list(), function(x) x)
   expect_equal(res, list())
@@ -42,38 +55,107 @@ test_that("execute_tasks_parallel falls back to serial execution gracefully", {
 })
 
 test_that("execute_tasks_parallel handles detectCores errors gracefully", {
-  # Redefine the function body in our local env so we can control its execution context
-  local_env <- new.env(parent = globalenv())
-  local_env$execute_tasks_parallel <- execute_tasks_parallel
+  # SECURITY: Use testthat::with_mocked_bindings instead of deparse + eval(parse(text=...))
+  # to prevent unsafe code injection patterns.
+  testthat::with_mocked_bindings(
+    {
+      # Now it should fall back to cores=1L
+      tasks <- list(1, 2)
+      res <- execute_tasks_parallel(tasks, function(x) x * 4)
+      expect_equal(res, list(4, 8))
+    },
+    detectCores = function() stop("Mock Error"),
+    .package = "parallel"
+  )
+})
 
-  # We want it to use parallel namespace but intercept tryCatch or detectCores.
-  # Since tryCatch evaluates detectCores() in baseenv, masking detectCores in the function environment is hard
-  # because it specifically calls `parallel::detectCores()`.
-  # To mock a namespaced call without a mocking framework, we can redefine the function's source code text.
+test_that("execute_tasks_parallel reports mclapply failures with paths", {
+  execute <- executor_for_os("unix")
 
-  func_text <- deparse(execute_tasks_parallel)
-  func_text <- gsub("parallel::detectCores()", "stop('Mock Error')", func_text, fixed = TRUE)
+  tasks <- list(
+    list(out_raw = xlsx_a),
+    list(out_raw = xlsx_b)
+  )
+  failed_result <- structure(
+    "Error in write.xlsx : disk full\n",
+    class = "try-error"
+  )
 
-  local_env$execute_tasks_parallel_mocked <- eval(parse(text = paste(func_text, collapse = "\n")))
+  testthat::with_mocked_bindings(
+    {
+      err <- expect_error(
+        execute(tasks, identity),
+        paste0(xlsx_b, ": Error in write.xlsx : disk full")
+      )
+      expect_match(conditionMessage(err), "1 of 2")
+    },
+    mclapply = function(...) {
+      list(xlsx_a, failed_result)
+    },
+    .package = "parallel"
+  )
+})
 
-  # Now it should fall back to cores=1L
-  tasks <- list(1, 2)
-  res <- local_env$execute_tasks_parallel_mocked(tasks, function(x) x * 4)
-  expect_equal(res, list(4, 8))
+test_that("execute_tasks_parallel reports missing mclapply results by index", {
+  execute <- executor_for_os("unix")
+
+  testthat::with_mocked_bindings(
+    {
+      expect_error(
+        execute(list(1, 2), identity),
+        "task 1: no result returned"
+      )
+    },
+    mclapply = function(...) {
+      list(NULL, 2)
+    },
+    .package = "parallel"
+  )
+})
+
+test_that("execute_tasks_parallel reports mclapply errors per task", {
+  execute <- executor_for_os("unix")
+
+  tasks <- list(
+    list(out_raw = xlsx_a),
+    list(out_raw = xlsx_b),
+    list(out_raw = "c.xlsx")
+  )
+  task_func <- function(task) {
+    if (task$out_raw == xlsx_b) {
+      stop("disk full")
+    }
+    task$out_raw
+  }
+
+  testthat::with_mocked_bindings(
+    {
+      err <- expect_error(
+        execute(tasks, task_func),
+        paste0(xlsx_b, ": disk full")
+      )
+      expect_match(conditionMessage(err), "1 of 3")
+      expect_false(grepl(paste0(xlsx_a, "|c.xlsx"), conditionMessage(err)))
+    },
+    mclapply = function(X, FUN, ...) lapply(X, FUN), # nolint: object_name_linter
+    .package = "parallel"
+  )
 })
 
 test_that("execute_tasks_parallel executes gracefully on non-unix platforms", {
-  local_env <- new.env(parent = globalenv())
+  execute <- executor_for_os("windows")
 
-  # We want to force the non-unix branch: .Platform$OS.type != "unix"
-  func_text <- deparse(execute_tasks_parallel)
-  func_text <- gsub(".Platform$OS.type == \"unix\"", "FALSE", func_text, fixed = TRUE)
-
-  local_env$execute_tasks_parallel_mocked <- eval(parse(text = paste(func_text, collapse = "\n")))
-
-  tasks <- list(1, 2)
-  res <- local_env$execute_tasks_parallel_mocked(tasks, function(x) x * 5)
-  expect_equal(res, list(5, 10))
+  testthat::with_mocked_bindings(
+    {
+      tasks <- list(1, 2)
+      res <- execute(tasks, function(x) x * 5)
+      expect_equal(res, list(5, 10))
+    },
+    makeCluster = function(...) "mock_cl",
+    stopCluster = function(...) TRUE,
+    parLapply = function(cl, tasks, func) lapply(tasks, func),
+    .package = "parallel"
+  )
 })
 
 test_that("execute_tasks_parallel serial fallback bubbles errors from task_func", {

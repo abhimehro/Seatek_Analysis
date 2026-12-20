@@ -29,9 +29,13 @@ except ImportError:
 
 import pytest
 from outlier_analysis_series27 import (
+    _is_safe_path,
+    _process_single_sheet,
+    _sanitize_dataframe_for_export,
     apply_corrections,
     detect_outliers,
     parse_args,
+    sanitize_cell,
     secure_filename,
 )
 
@@ -189,20 +193,25 @@ def test_apply_corrections_path_traversal(tmp_path):
 
     output_dir = str(tmp_path)
 
-    with patch("pandas.ExcelFile") as mock_excel:
+    with (
+        patch("pandas.ExcelFile") as mock_excel,
+        patch("pandas.read_excel") as mock_read,
+    ):
         mock_xls = MagicMock()
+        mock_xls.sheet_names = ["../../../outside/traversal_target"]
         mock_excel.return_value.__enter__.return_value = mock_xls
 
         mock_df_raw = MagicMock()
         mock_df_raw.empty = False
         mock_df_raw.columns = ["V1"]
-        mock_xls.parse.return_value = mock_df_raw
+        mock_df_raw.copy.return_value = mock_df_raw
+        mock_read.return_value = {"../../../outside/traversal_target": mock_df_raw}
 
         # Exercise the real os.path.join / _is_safe_path defense-in-depth check
         result = apply_corrections(b"dummy", "dummy.xlsx", output_dir, outliers_df)
 
         # The MagicMock-based df_raw still records the to_excel call
-        assert mock_df_raw.to_excel.called, "to_excel should be invoked"
+        mock_df_raw.to_excel.assert_called()
         out_file = mock_df_raw.to_excel.call_args[0][0]
         filename = os.path.basename(out_file)
         assert "/" not in filename, f"Path traversal character / found in {filename}"
@@ -210,9 +219,9 @@ def test_apply_corrections_path_traversal(tmp_path):
         assert "outside_traversal_target" in filename
 
         # Defense-in-depth: resolved path must remain within output_dir
-        assert os.path.realpath(out_file).startswith(
-            os.path.realpath(output_dir)
-        ), f"Output path {out_file} escapes {output_dir}"
+        assert os.path.realpath(out_file).startswith(os.path.realpath(output_dir)), (
+            f"Output path {out_file} escapes {output_dir}"
+        )
 
         # The corrections summary should also reference the safe path
         assert not result.empty
@@ -283,10 +292,280 @@ def test_parse_args_missing_required_input():
         assert exc_info.value.code == 2
 
 
+def test_safe_path_valid_contained(tmp_path):
+    """Test path containment for valid subpaths and exact base path."""
+    base_dir = tmp_path / "basedir"
+    base_dir.mkdir()
+    child_file = base_dir / "report.xlsx"
+    child_file.touch()
+    nested_dir = base_dir / "sub" / "folder"
+    nested_dir.mkdir(parents=True)
+    nested_file = nested_dir / "data.csv"
+    nested_file.touch()
+
+    # Exact base path is considered contained
+    assert _is_safe_path(str(base_dir), str(base_dir))
+    # Directly contained file
+    assert _is_safe_path(str(base_dir), str(child_file))
+    # Deeply nested file
+    assert _is_safe_path(str(base_dir), str(nested_file))
+    # Relative path within base directory
+    rel_path = os.path.join(str(base_dir), ".", "report.xlsx")
+    assert _is_safe_path(str(base_dir), rel_path)
+
+
+def test_safe_path_traversal(tmp_path):
+    """Test that path traversal using parent directory dots is blocked."""
+    base_dir = tmp_path / "basedir"
+    base_dir.mkdir()
+
+    # Direct parent traversal escape
+    escape_path = str(base_dir / ".." / "escaped.txt")
+    assert not _is_safe_path(str(base_dir), escape_path)
+
+    # Multi-level parent traversal escape
+    deep_escape = str(base_dir / "sub" / ".." / ".." / "etc" / "passwd")
+    assert not _is_safe_path(str(base_dir), deep_escape)
+
+    # Completely external path
+    outside_dir = tmp_path / "other"
+    outside_dir.mkdir()
+    assert not _is_safe_path(str(base_dir), str(outside_dir))
+
+
+def test_safe_path_sibling_prefix(tmp_path):
+    """Test that sibling directories sharing prefix name are rejected."""
+    # basedir: /tmp/.../base
+    # sibling: /tmp/.../base_evil (starts with prefix but not inside)
+    base_dir = tmp_path / "data"
+    base_dir.mkdir()
+    sibling_dir = tmp_path / "data_extra"
+    sibling_dir.mkdir()
+    sibling_file = sibling_dir / "leak.txt"
+    sibling_file.touch()
+
+    assert not _is_safe_path(str(base_dir), str(sibling_file))
+    assert not _is_safe_path(str(base_dir), str(sibling_dir))
+
+
+def test_safe_path_null_byte(tmp_path):
+    """Test that null byte injection in either argument is rejected."""
+    base_dir = tmp_path / "basedir"
+    base_dir.mkdir()
+
+    # Null byte in target path
+    assert not _is_safe_path(str(base_dir), f"{base_dir}/file.xlsx\0.evil")
+    assert not _is_safe_path(str(base_dir), "\0/etc/passwd")
+
+    # Null byte in base directory
+    valid_file = str(base_dir / "test.txt")
+    assert not _is_safe_path(f"{base_dir}\0", valid_file)
+
+
+def test_safe_path_symlink(tmp_path):
+    """Test symlinks resolving outside versus inside basedir."""
+    base_dir = tmp_path / "basedir"
+    base_dir.mkdir()
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    secret_file = outside_dir / "secret.txt"
+    secret_file.touch()
+
+    # Symlink inside basedir pointing to outside target should be rejected
+    symlink_escape = base_dir / "symlink_to_secret"
+    try:
+        os.symlink(str(secret_file), str(symlink_escape))
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation not supported in this environment")
+
+    assert not _is_safe_path(str(base_dir), str(symlink_escape))
+
+    # Symlink inside basedir pointing to inside target should be accepted
+    internal_file = base_dir / "internal.txt"
+    internal_file.touch()
+    internal_symlink = base_dir / "symlink_to_internal"
+    os.symlink(str(internal_file), str(internal_symlink))
+
+    assert _is_safe_path(str(base_dir), str(internal_symlink))
+
+
 def test_parse_args_invalid_method():
     # Test parse_args exits when invalid choice for -m is provided
-    test_args = ["outlier_analysis_series27.py", "-i", "data.xlsx", "-m", "invalid_method"]
+    test_args = [
+        "outlier_analysis_series27.py",
+        "-i",
+        "data.xlsx",
+        "-m",
+        "invalid_method",
+    ]
     with patch.object(sys, "argv", test_args):
         with pytest.raises(SystemExit) as exc_info:
             parse_args()
         assert exc_info.value.code == 2
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_sanitize_formula_triggers():
+    """Leading formula trigger characters must be neutralized (CWE-1236)."""
+    assert sanitize_cell("=cmd|/c calc") == "'=cmd|/c calc"  # nosec B101
+    assert sanitize_cell("+SUM(A1:A2)") == "'+SUM(A1:A2)"  # nosec B101
+    assert sanitize_cell("-2+3|cmd") == "'-2+3|cmd"  # nosec B101
+    assert sanitize_cell("@SUM(A1)") == "'@SUM(A1)"  # nosec B101
+    # Control-character smuggling (newline, tab, CR)
+    assert sanitize_cell("\n=HYPERLINK('http://evil')") == (
+        "'\n=HYPERLINK('http://evil')"
+    )  # nosec B101
+    assert sanitize_cell("\t=1+1") == "'\t=1+1"  # nosec B101
+    assert sanitize_cell("\r=1+1") == "'\r=1+1"  # nosec B101
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_sanitize_cell_passthrough():
+    """Non-formula values pass through sanitize_cell unchanged."""
+    assert sanitize_cell("normal value") == "normal value"  # nosec B101
+    # Trigger char must be leading; embedded equals are fine
+    assert sanitize_cell("a = b") == "a = b"  # nosec B101
+    assert sanitize_cell(42) == 42  # nosec B101
+    assert sanitize_cell(3.14) == 3.14  # nosec B101
+    assert sanitize_cell(None) is None  # nosec B101
+    assert not sanitize_cell("")  # nosec B101
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_sanitize_dataframe_export():
+    """DataFrame export sanitization covers formulas and passthrough."""
+    frame = pd.DataFrame(
+        {
+            "a": ["=cmd", "normal", 42, None, "+SUM(A1)", "\n=1+1"],
+            "b": ["plain", "-1", "text", 0, "@x", "ok"],
+        }
+    )
+    out = _sanitize_dataframe_for_export(frame)
+    assert out["a"][0] == "'=cmd"  # nosec B101
+    assert out["a"][1] == "normal"  # nosec B101
+    assert out["a"][2] == 42  # nosec B101
+    assert out["a"][4] == "'+SUM(A1)"  # nosec B101
+    assert out["a"][5] == "'\n=1+1"  # nosec B101
+    assert out["b"][1] == "'-1"  # nosec B101
+    assert out["b"][4] == "'@x"  # nosec B101
+    # Non-DataFrame objects pass through unchanged
+    sentinel = object()
+    assert _sanitize_dataframe_for_export(sentinel) is sentinel  # nosec B101
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_process_single_sheet_empty(tmp_path):
+    """An empty sheet returns None before any output path is built."""
+    df_empty = pd.DataFrame()
+    group = pd.DataFrame(
+        {
+            "Year_Pair": ["2023-2024"],
+            "Sensor": [1],
+            "Difference": [0.5],
+            "next_year": ["2024"],
+        }
+    )
+    result = _process_single_sheet(
+        df_empty, "EmptySheet", group, "input.xlsx", str(tmp_path)
+    )
+    assert result is None  # nosec B101
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_process_single_sheet_success(tmp_path):
+    """Time column dropped, offsets applied, corrections frame and export."""
+    output_dir = str(tmp_path)
+    input_path = "test_run.xlsx"
+    sheet = "Raw Data 2024"
+
+    df_raw = pd.DataFrame(
+        {
+            "V1": [10.0, 20.0],
+            "V2": [5.0, 15.0],
+            "Time": ["12:00:00", "12:01:00"],
+        }
+    )
+    group = pd.DataFrame(
+        {
+            "Year_Pair": ["2023-2024", "2023-2024"],
+            "Sensor": [1, 2],
+            "Difference": [0.5, -0.2],
+            "next_year": ["2024", "2024"],
+        }
+    )
+
+    with patch.object(pd.DataFrame, "to_excel") as mock_to_excel:
+        corrections = _process_single_sheet(
+            df_raw, sheet, group, input_path, output_dir
+        )
+
+        # "Time" column should be deleted from df_raw
+        assert "Time" not in df_raw.columns  # nosec B101
+        assert list(df_raw.columns) == ["V1", "V2"]  # nosec B101
+
+        # Differences subtracted: V1 -> -0.5, V2 -> -(-0.2) = +0.2
+        assert df_raw["V1"].tolist() == [9.5, 19.5]  # nosec B101
+        assert df_raw["V2"].tolist() == [5.2, 15.2]  # nosec B101
+
+        # Corrections DataFrame validation
+        assert corrections is not None  # nosec B101
+        assert len(corrections) == 2  # nosec B101
+        assert corrections["Year_Pair"].tolist() == ["2023-2024", "2023-2024"]  # nosec B101
+        assert corrections["Sensor"].tolist() == [1, 2]  # nosec B101
+        assert corrections["OrigDiff"].tolist() == [0.5, -0.2]  # nosec B101
+        assert corrections["OffsetApplied"].tolist() == [-0.5, 0.2]  # nosec B101
+
+        expected_outfile = os.path.join(
+            output_dir, "test_run_2024_Raw Data 2024_corrected.xlsx"
+        )
+        assert corrections["CorrectedFile"].tolist() == [  # nosec B101
+            expected_outfile,
+            expected_outfile,
+        ]
+
+        # Verify to_excel was called with expected arguments
+        mock_to_excel.assert_called_once_with(
+            expected_outfile, sheet_name=sheet, index=False
+        )
+
+
+@pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
+def test_process_single_sheet_unsafe_path(tmp_path):
+    """An unsafe output path (_get_safe_output_path -> None) skips the sheet."""
+    output_dir = str(tmp_path)
+    input_path = "test_run.xlsx"
+    sheet = "Sheet1"
+
+    df_raw = pd.DataFrame({"V1": [10.0]})
+    group = pd.DataFrame(
+        {
+            "Year_Pair": ["2023-2024"],
+            "Sensor": [1],
+            "Difference": [0.5],
+            "next_year": ["2024"],
+        }
+    )
+
+    # Patch _get_safe_output_path to simulate an unsafe path detection
+    with patch(
+        "outlier_analysis_series27._get_safe_output_path", return_value=None
+    ) as mock_safe_path:
+        result = _process_single_sheet(df_raw, sheet, group, input_path, output_dir)
+        assert result is None  # nosec B101
+        mock_safe_path.assert_called_once_with(input_path, output_dir, "2024", sheet)
+
+
+def test_process_single_sheet_mock():
+    """Empty-frame branch with a mocked DataFrame (runs without pandas)."""
+    # Verify logic branches using mocks when pandas is mocked
+    mock_df_empty = MagicMock()
+    mock_df_empty.empty = True
+    # output_dir is a placeholder, not a temp path: the empty-frame branch
+    # returns before _get_safe_output_path ever sees it. A real /tmp here would
+    # trip bandit B108 for a directory that is never touched.
+    assert (  # nosec B101
+        _process_single_sheet(
+            mock_df_empty, "Sheet1", MagicMock(), "in.xlsx", "/never-written"
+        )
+        is None
+    )

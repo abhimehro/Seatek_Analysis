@@ -1,5 +1,6 @@
 import os
 import sys
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 # Add the current directory to sys.path so we can import outlier_analysis_series27
@@ -154,8 +155,8 @@ def test_main_exits_on_unparseable_year_pair(tmp_path):
 @pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
 @pytest.mark.parametrize("has_target_sheet", [False, True])
 def test_main_counts_written_corrections_from_real_workbook(
-    tmp_path, capsys, has_target_sheet
-):
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], has_target_sheet: bool
+) -> None:
     pytest.importorskip("openpyxl")
     workbook = tmp_path / "input.xlsx"
     output = tmp_path / "output"

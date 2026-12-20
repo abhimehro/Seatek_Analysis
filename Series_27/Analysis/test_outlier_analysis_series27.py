@@ -154,7 +154,7 @@ def test_main_exits_on_unparseable_year_pair(tmp_path):
 @pytest.mark.skipif(not HAS_PANDAS, reason="Pandas not available")
 @pytest.mark.parametrize("has_target_sheet", [False, True])
 def test_main_counts_written_corrections_from_real_workbook(
-    tmp_path, capsys, has_target_sheet
+    tmp_path, capsys, monkeypatch, has_target_sheet
 ):
     pytest.importorskip("openpyxl")
     workbook = tmp_path / "input.xlsx"
@@ -168,7 +168,7 @@ def test_main_counts_written_corrections_from_real_workbook(
         if has_target_sheet:
             pd.DataFrame({"V1": [10.0]}).to_excel(writer, sheet_name=target, index=False)
 
-    with patch.object(
+    monkeypatch.setattr(
         sys,
         "argv",
         [
@@ -180,8 +180,8 @@ def test_main_counts_written_corrections_from_real_workbook(
             "-o",
             str(output),
         ],
-    ):
-        main()
+    )
+    main()
 
     written = int(has_target_sheet)
     assert (

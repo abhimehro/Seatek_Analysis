@@ -1,5 +1,18 @@
 library(testthat)
 
+xlsx_a <- "a.xlsx"
+xlsx_b <- "b.xlsx"
+
+executor_for_os <- function(os_type) {
+  # Mask .Platform in a fresh environment without changing global or base state.
+  local_env <- new.env(parent = globalenv())
+  local_env$.Platform <- .Platform
+  local_env$.Platform$OS.type <- os_type
+  execute <- execute_tasks_parallel
+  environment(execute) <- local_env
+  execute
+}
+
 test_that("execute_tasks_parallel handles empty task list", {
   res <- execute_tasks_parallel(list(), function(x) x)
   expect_equal(res, list())
@@ -57,15 +70,11 @@ test_that("execute_tasks_parallel handles detectCores errors gracefully", {
 })
 
 test_that("execute_tasks_parallel reports mclapply failures with paths", {
-  local_env <- new.env(parent = globalenv())
-  local_env$execute_tasks_parallel <- execute_tasks_parallel
-  local_env$.Platform <- .Platform
-  local_env$.Platform$OS.type <- "unix"
-  environment(local_env$execute_tasks_parallel) <- local_env
+  execute <- executor_for_os("unix")
 
   tasks <- list(
-    list(out_raw = "a.xlsx"),
-    list(out_raw = "b.xlsx")
+    list(out_raw = xlsx_a),
+    list(out_raw = xlsx_b)
   )
   failed_result <- structure(
     "Error in write.xlsx : disk full\n",
@@ -75,29 +84,25 @@ test_that("execute_tasks_parallel reports mclapply failures with paths", {
   testthat::with_mocked_bindings(
     {
       err <- expect_error(
-        local_env$execute_tasks_parallel(tasks, identity),
-        "b.xlsx: Error in write.xlsx : disk full"
+        execute(tasks, identity),
+        paste0(xlsx_b, ": Error in write.xlsx : disk full")
       )
       expect_match(conditionMessage(err), "1 of 2")
     },
     mclapply = function(...) {
-      list("a.xlsx", failed_result)
+      list(xlsx_a, failed_result)
     },
     .package = "parallel"
   )
 })
 
 test_that("execute_tasks_parallel reports missing mclapply results by index", {
-  local_env <- new.env(parent = globalenv())
-  local_env$execute_tasks_parallel <- execute_tasks_parallel
-  local_env$.Platform <- .Platform
-  local_env$.Platform$OS.type <- "unix"
-  environment(local_env$execute_tasks_parallel) <- local_env
+  execute <- executor_for_os("unix")
 
   testthat::with_mocked_bindings(
     {
       expect_error(
-        local_env$execute_tasks_parallel(list(1, 2), identity),
+        execute(list(1, 2), identity),
         "task 1: no result returned"
       )
     },
@@ -109,19 +114,15 @@ test_that("execute_tasks_parallel reports missing mclapply results by index", {
 })
 
 test_that("execute_tasks_parallel reports mclapply errors per task", {
-  local_env <- new.env(parent = globalenv())
-  local_env$execute_tasks_parallel <- execute_tasks_parallel
-  local_env$.Platform <- .Platform
-  local_env$.Platform$OS.type <- "unix"
-  environment(local_env$execute_tasks_parallel) <- local_env
+  execute <- executor_for_os("unix")
 
   tasks <- list(
-    list(out_raw = "a.xlsx"),
-    list(out_raw = "b.xlsx"),
+    list(out_raw = xlsx_a),
+    list(out_raw = xlsx_b),
     list(out_raw = "c.xlsx")
   )
   task_func <- function(task) {
-    if (task$out_raw == "b.xlsx") {
+    if (task$out_raw == xlsx_b) {
       stop("disk full")
     }
     task$out_raw
@@ -130,11 +131,11 @@ test_that("execute_tasks_parallel reports mclapply errors per task", {
   testthat::with_mocked_bindings(
     {
       err <- expect_error(
-        local_env$execute_tasks_parallel(tasks, task_func),
-        "b.xlsx: disk full"
+        execute(tasks, task_func),
+        paste0(xlsx_b, ": disk full")
       )
       expect_match(conditionMessage(err), "1 of 3")
-      expect_false(grepl("a.xlsx|c.xlsx", conditionMessage(err)))
+      expect_false(grepl(paste0(xlsx_a, "|c.xlsx"), conditionMessage(err)))
     },
     mclapply = function(X, FUN, ...) lapply(X, FUN), # nolint: object_name_linter
     .package = "parallel"
@@ -142,18 +143,12 @@ test_that("execute_tasks_parallel reports mclapply errors per task", {
 })
 
 test_that("execute_tasks_parallel executes gracefully on non-unix platforms", {
-  # SECURITY: Avoid dynamic eval(parse(text=...)). Encapsulate the function in a local
-  # environment that masks .Platform$OS.type safely without mutating global/base state.
-  local_env <- new.env(parent = globalenv())
-  local_env$execute_tasks_parallel <- execute_tasks_parallel
-  local_env$.Platform <- .Platform
-  local_env$.Platform$OS.type <- "windows"
-  environment(local_env$execute_tasks_parallel) <- local_env
+  execute <- executor_for_os("windows")
 
   testthat::with_mocked_bindings(
     {
       tasks <- list(1, 2)
-      res <- local_env$execute_tasks_parallel(tasks, function(x) x * 5)
+      res <- execute(tasks, function(x) x * 5)
       expect_equal(res, list(5, 10))
     },
     makeCluster = function(...) "mock_cl",

@@ -470,14 +470,22 @@ def main():
     # Plotting
     plot_outliers(outliers, args.method, args.threshold, args.output)
 
-    # Display table
+    written_count = len(corr_df)
+    print(
+        f"Outliers detected: {len(outliers)} | "
+        f"Mapped to target sheets: {len(outliers_df)} | "
+        f"Corrections written: {written_count}"
+    )
     if corr_df.empty:
-        print("No outliers detected. No corrections applied.")
-    elif len(corr_df) > 20:
-        print(corr_df.head(20).to_string(index=False))
+        print("No corrections applied.")
+        return
+
+    preview_limit = 20
+    truncated = written_count > preview_limit
+    preview = corr_df.head(preview_limit) if truncated else corr_df
+    print(preview.to_string(index=False))
+    if truncated:
         print(f"...\n[Output truncated. See '{corr_file}' for full details.]")
-    else:
-        print(corr_df.to_string(index=False))
 
 
 if __name__ == "__main__":

@@ -68,6 +68,24 @@ def test_detect_outliers_zscore_real():
 @pytest.mark.skipif(
     not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
 )
+def test_detect_outliers_zscore_constant_series():
+    """Zero/NaN std (float64, float32, single-row) must not flag every row."""
+    for dtype in ("float64", "float32"):
+        flat = pd.DataFrame({"Difference": pd.Series([1.0, 1.0, 1.0], dtype=dtype)})
+        result = detect_outliers(flat, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5)
+        assert result.empty
+        assert list(result.columns) == ["Difference"]
+
+    single = pd.DataFrame({"Difference": [5.0]})
+    single_result = detect_outliers(
+        single, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5
+    )
+    assert single_result.empty
+
+
+@pytest.mark.skipif(
+    not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
+)
 def test_detect_outliers_iqr_real():
     # IQR method
     data = [10, 10.1, 10.2, 10, 9.9, 10, 10, 10, 20]
@@ -127,12 +145,32 @@ def test_detect_outliers_zscore_mock():
     mock_mask = MagicMock()
     mock_abs.__ge__.return_value = mock_mask
 
-    detect_outliers(mock_df, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5)
+    filtered_df = MagicMock()
+    mock_df.__getitem__.side_effect = lambda key: (
+        mock_col if key == "Difference" else filtered_df
+    )
 
+    result = detect_outliers(mock_df, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5)
+
+    assert result is filtered_df
     mock_col.mean.assert_called_once()
     mock_col.std.assert_called_once()
     mock_col.__sub__.assert_called_with(mock_mean)
     mock_diff.abs.assert_called_once()
+    mock_df.iloc.__getitem__.assert_not_called()
+
+
+def test_detect_outliers_zscore_mock_zero_std():
+    """Zero numeric std returns df.iloc[0:0] without running the mask filter."""
+    mock_df = MagicMock()
+    mock_col = MagicMock()
+    mock_df.__getitem__.return_value = mock_col
+    mock_col.std.return_value = 0.0
+
+    result = detect_outliers(mock_df, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5)
+
+    assert result is mock_df.iloc.__getitem__.return_value
+    mock_df.iloc.__getitem__.assert_called_once_with(slice(0, 0, None))
 
 
 def test_detect_outliers_iqr_mock():

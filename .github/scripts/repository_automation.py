@@ -40,7 +40,8 @@ def _handle_unknown_task(task: str) -> int:
     candidates = [*TASK_RUNNERS, ENFORCE_TASK]
     matches = difflib.get_close_matches(task, candidates)
     if matches:
-        print(f"Action: Did you mean '{matches[0]}'? Verify the task name.")
+        suggestions = ", ".join(f"'{m}'" for m in matches)
+        print(f"Action: Did you mean {suggestions}? Verify the task name.")
     else:
         print("Action: Verify the task name.")
     return 1

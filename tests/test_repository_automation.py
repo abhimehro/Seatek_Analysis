@@ -42,6 +42,14 @@ def test_main_unknown_task_suggests_enforce(capsys: pytest.CaptureFixture[str]) 
     assert "Action: Did you mean 'enforce'?" in captured.out
 
 
+@patch("sys.argv", ["repository_automation.py", "performance"])
+def test_main_unknown_task_multiple_suggestions(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main() == 1
+    captured = capsys.readouterr()
+    assert "Unknown task: performance" in captured.out
+    assert "Action: Did you mean 'performance-optimizer', 'enforce'?" in captured.out
+
+
 @patch("sys.argv", ["repository_automation.py", "--help"])
 def test_main_help_lists_runnable_examples(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc_info:

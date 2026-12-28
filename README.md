@@ -116,12 +116,11 @@ regenerable from the source tree; neither the application nor CI reads it.
 │                                     #     Data/Seatek_Summary_robust.csv, Data/Seatek_Summary_sufficient.csv,
 │                                     #     Data/Seatek_Summary_top_sensors.csv.
 ├── requirements.R              # R package requirements for R scripts, managed by renv (see renv.lock).
-├── seatek_analysis.log         # Local log (gitignored; regenerate on run).
-├── processing_log.txt          # Local processing log (gitignored).
+├── processing_warnings.log     # Log written by Updated_Seatek_Analysis.R (gitignored).
 ├── Seatek_Analysis.Rproj       # RStudio Project file.
 ├── renv.lock                   # renv lockfile for reproducible R environment.
 ├── renv/                         # renv library and activation scripts.
-├── .github_changelog_generator # Configuration for the changelog generator.
+├── .github/.github_changelog_generator # Changelog label config.
 └── README.md                   # This file.
 ```
 
@@ -136,7 +135,7 @@ clarity and reproducibility in collaborative research environments:
 flowchart TD
     A[Push to main branch] --> B[GitHub Actions Workflow Triggered]
     B --> C[Install github_changelog_generator]
-    C --> D[Read .github_changelog_generator config]
+    C --> D[Run github_changelog_generator without --config-file]
     D --> E[Generate/Update CHANGELOG.md]
     E --> F[Commit & Push if changes detected]
     F --> G[Changelog Status Badge Updated]
@@ -145,8 +144,10 @@ flowchart TD
 **How it works:**
 
 - Every push to `main` triggers the changelog workflow.
-- The workflow installs dependencies, reads your changelog config, and generates
-  or updates `CHANGELOG.md`.
+- The workflow installs dependencies and generates or updates `CHANGELOG.md`.
+  It does not pass `--config-file`, so the published headings are the
+  generator defaults. The label config at
+  `.github/.github_changelog_generator` is not loaded.
 - If there are changes, it commits and pushes them back to the repository.
 - The
   [Changelog Status badge](https://github.com/abhimehro/Seatek_Analysis/actions/workflows/changelog.yml)
@@ -165,10 +166,13 @@ This project uses
 for automated changelog management.\
 **Configuration:**
 
-- The changelog generator is configured via the `.github_changelog_generator`
-  file (located in the project root or `.github/` directory).
-- The changelog is automatically updated on each push to `main` via a GitHub
-  Actions workflow.
+- Label sections live in `.github/.github_changelog_generator`. There is no
+  copy at the repository root.
+- The changelog workflow on `main` does not pass that file to
+  `github_changelog_generator`. Wiring `--config-file` would change the
+  headings on the next push; leave that decision until the label sections are
+  accepted.
+- The changelog is still updated on each push to `main`.
 
 **Label conventions:**\
 To ensure your contributions are categorized correctly in the changelog, please
@@ -230,8 +234,9 @@ please revise this document to keep it current and clear for all collaborators.
 
 - If you're contributing, review the [CONTRIBUTING.md](./CONTRIBUTING.md) for
   label usage and workflow details.
-- For changelog or workflow questions, consult the `.github_changelog_generator`
-  config or open an issue.
+- For changelog questions, read `.github/.github_changelog_generator` and
+  `.github/workflows/changelog.yml`. The workflow does not load the config
+  file yet.
 - Use browser-based features (e.g., highlight-to-note, integrated search) to
   streamline your workflow and documentation review.
 
@@ -265,7 +270,15 @@ though it should be picked up from `requirements.R` during `renv::restore()`).
 You can then run the linter using:
 
 ```R
-lintr::lint_dir(".")
+lintr::lint_dir(
+  ".",
+  exclusions = list(
+    "renv/",
+    "backups/",
+    "Series_27/Analysis/venv/",
+    "implementation/"
+  )
+)
 ```
 
 The linter configuration is currently the default provided by `lintr`. Key
@@ -284,7 +297,8 @@ changes during the recent linter upgrade (February 2025):
   false positives due to `data.table`'s non-standard evaluation and have been
   left as is for now.
 
-When running CI workflows where packages are installed manually (such as GitHub
-Actions), disable renv's autoloader to avoid interfering with `install.packages`
-by setting the environment variable `RENV_CONFIG_AUTOLOADER_ENABLED=FALSE`. The
-provided `lintr` workflow already sets this variable.
+When a workflow installs packages with `install.packages()` instead of `renv`,
+set `RENV_CONFIG_AUTOLOADER_ENABLED=FALSE` so the autoloader does not fight
+that install. This repo has no lintr workflow. `.github/workflows/r-testthat.yml`
+restores the lockfile with `r-lib/actions/setup-renv` and does not set that
+variable.

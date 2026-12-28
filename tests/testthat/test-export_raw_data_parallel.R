@@ -5,6 +5,40 @@ test_that("export_raw_data_parallel handles empty task list", {
   expect_silent(export_raw_data_parallel(list()))
 })
 
+test_that("export_raw_data_parallel fails without a success message", {
+  local_env <- new.env(parent = globalenv())
+  local_env$export_raw_data_parallel <- export_raw_data_parallel
+  local_env$execute_tasks_parallel <- execute_tasks_parallel
+  local_env$.Platform <- .Platform
+  local_env$.Platform$OS.type <- "unix"
+  environment(local_env$execute_tasks_parallel) <- local_env
+  environment(local_env$export_raw_data_parallel) <- local_env
+
+  raw_tasks <- list(
+    list(out_raw = "first.xlsx"),
+    list(out_raw = "failed.xlsx")
+  )
+  failed_result <- structure(
+    "Error in write.xlsx : disk full\n",
+    class = "try-error"
+  )
+
+  testthat::with_mocked_bindings(
+    {
+      expect_no_message(
+        expect_error(
+          local_env$export_raw_data_parallel(raw_tasks),
+          "failed.xlsx: Error in write.xlsx : disk full"
+        )
+      )
+    },
+    mclapply = function(...) {
+      list("first.xlsx", failed_result)
+    },
+    .package = "parallel"
+  )
+})
+
 test_that("export_raw_data_parallel writes excel files correctly", {
   tmp_dir <- tempfile()
   dir.create(tmp_dir)

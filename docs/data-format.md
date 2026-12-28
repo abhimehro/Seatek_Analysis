@@ -40,3 +40,10 @@ Series 26 Excel under `Series_26/` is from older/manual processing, not this R
 pipeline.
 
 See `README.md` repository structure and `AGENTS.md` for the R/test commands.
+
+## Scientific reference fixtures
+
+Coordinated numerical regression fixtures (shared contract with the Hydrograph
+and Series Correction repos) live under
+`tests/fixtures/scientific-reference/v1/` and are documented in
+[scientific-reference-contract.md](scientific-reference-contract.md).

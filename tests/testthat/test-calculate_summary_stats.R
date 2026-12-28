@@ -62,7 +62,10 @@ test_that("calculate_summary_stats handles empty input", {
   # rbindlist on empty list returns empty data.table with no columns
   # calculate_summary_stats will likely fail when trying to find 'Sensor' and 'Year'
   # or handle it and return empty.
-  expect_error(calculate_summary_stats(mock_results))
+  expect_error(
+    calculate_summary_stats(mock_results),
+    "at least one year"
+  )
 })
 
 test_that("compute_vector_summary_stats calculates correct statistics", {
@@ -117,4 +120,118 @@ test_that("generate_summary_stat_names generates consistent column schema", {
   expect_true("full_mean" %in% names_out)
   expect_true("full_count" %in% names_out)
   expect_equal(length(names_out), 1 + 2 * 8)
+})
+
+test_that("aggregate_metric_stats aggregates metrics across sensors correctly", {
+  dt <- data.table::data.table(
+    Year = c("1995", "1996", "1995", "1996"),
+    Sensor = c("Sensor01", "Sensor01", "Sensor02", "Sensor02"),
+    first10 = c(10, 20, 30, 40),
+    full = c(100, 200, 300, 400)
+  )
+
+  res <- aggregate_metric_stats(dt, c("first10", "full"))
+
+  expect_true(data.table::is.data.table(res))
+  expect_equal(nrow(res), 2)
+  expect_equal(res$Sensor, c("Sensor01", "Sensor02"))
+  expect_equal(res$first10_mean, c(15, 35))
+  expect_equal(res$first10_count, c(2L, 2L))
+  expect_equal(res$full_mean, c(150, 350))
+  expect_equal(res$full_count, c(2L, 2L))
+})
+
+test_that("aggregate_metric_stats handles an all-NA metric", {
+  dt <- data.table::data.table(
+    Year = c("1995", "1996"),
+    Sensor = c("Sensor01", "Sensor01"),
+    first10 = c(NA_real_, NA_real_),
+    full = c(100, 200)
+  )
+
+  res <- aggregate_metric_stats(dt, c("first10", "full"))
+
+  expect_equal(nrow(res), 1)
+  expect_equal(res$first10_count, 0L)
+  expect_true(is.na(res$first10_mean))
+  expect_equal(res$full_count, 2L)
+  expect_equal(res$full_mean, 150)
+})
+
+test_that("add_pct_nonmissing computes percentages for data.table and data.frame", {
+  dt <- data.table::data.table(
+    Sensor = c("Sensor01", "Sensor02"),
+    full_count = c(4L, 2L)
+  )
+  res <- add_pct_nonmissing(dt, results_count = 4)
+  expect_true("full_pct_nonmissing" %in% names(res))
+  expect_equal(res$full_pct_nonmissing, c(100, 50))
+
+  df <- data.frame(
+    Sensor = c("Sensor01", "Sensor02"),
+    full_count = c(4L, 2L)
+  )
+  res_df <- add_pct_nonmissing(df, results_count = 4)
+  expect_equal(res_df$full_pct_nonmissing, c(100, 50))
+})
+
+test_that("add_pct_nonmissing returns NA, not Inf/NaN, when results_count is 0", {
+  dt <- data.table::data.table(
+    Sensor = c("Sensor01", "Sensor02"),
+    full_count = c(0L, 0L)
+  )
+  res <- add_pct_nonmissing(dt, results_count = 0)
+  expect_true(all(is.na(res$full_pct_nonmissing)))
+  expect_false(any(is.infinite(res$full_pct_nonmissing)))
+
+  df <- data.frame(
+    Sensor = c("Sensor01", "Sensor02"),
+    full_count = c(0L, 0L)
+  )
+  res_df <- add_pct_nonmissing(df, results_count = 0)
+  expect_true(all(is.na(res_df$full_pct_nonmissing)))
+  expect_false(any(is.infinite(res_df$full_pct_nonmissing)))
+})
+
+test_that("aggregate_metric_stats rejects empty or unknown metrics clearly", {
+  dt <- data.table::data.table(
+    Year = c("1995", "1996"),
+    Sensor = c("Sensor01", "Sensor01"),
+    full = c(100, 200)
+  )
+  expect_error(
+    aggregate_metric_stats(dt, character(0)),
+    "'metrics' must be a non-empty character vector"
+  )
+  expect_error(
+    aggregate_metric_stats(dt, c("full", "fulll")),
+    "unknown metric column\\(s\\): fulll"
+  )
+})
+
+test_that("add_pct_nonmissing requires a full_count column", {
+  dt <- data.table::data.table(Sensor = "Sensor01", first10_count = 2L)
+  expect_error(
+    add_pct_nonmissing(dt, results_count = 2),
+    "must contain a 'full_count' column"
+  )
+  expect_error(
+    add_pct_nonmissing(as.data.frame(dt), results_count = 2),
+    "must contain a 'full_count' column"
+  )
+})
+
+test_that("calculate_summary_stats handles a single sensor", {
+  mock_results <- list(
+    "1995" = data.table::data.table(Sensor = "Sensor01", full = 10),
+    "1996" = data.table::data.table(Sensor = "Sensor01", full = 20)
+  )
+
+  summary_df <- calculate_summary_stats(mock_results)
+
+  expect_equal(nrow(summary_df), 1)
+  expect_equal(summary_df$Sensor, "Sensor01")
+  expect_equal(summary_df$full_mean, 15)
+  expect_equal(summary_df$full_count, 2L)
+  expect_equal(summary_df$full_pct_nonmissing, 100)
 })

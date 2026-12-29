@@ -86,6 +86,34 @@ def test_detect_outliers_zscore_constant_series():
 @pytest.mark.skipif(
     not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
 )
+def test_detect_outliers_zscore_fractional_constant_series():
+    """Rounding error must not turn a fractional constant series into outliers."""
+    flat = pd.DataFrame({"Difference": [0.1] * 7})
+    with_missing = pd.concat(
+        [flat, pd.DataFrame({"Difference": [float("nan")]})], ignore_index=True
+    )
+    for frame in (flat, with_missing):
+        for threshold in (0.0, 0.5, 3.0):
+            result = detect_outliers(
+                frame, "zscore", abs_thr=0.1, z_thr=threshold, iqr_fac=1.5
+            )
+            assert result.empty
+            assert list(result.columns) == ["Difference"]
+
+
+@pytest.mark.skipif(
+    not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
+)
+def test_detect_outliers_zscore_small_nonzero_std():
+    """A very small but nonzero standard deviation still detects outliers."""
+    df = pd.DataFrame({"Difference": [1e-14, 2e-14, 1e-14, 1e-14, 9e-14]})
+    result = detect_outliers(df, "zscore", abs_thr=0.1, z_thr=1.5, iqr_fac=1.5)
+    assert list(result.index) == [4]
+
+
+@pytest.mark.skipif(
+    not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
+)
 def test_detect_outliers_iqr_real():
     # IQR method
     data = [10, 10.1, 10.2, 10, 9.9, 10, 10, 10, 20]

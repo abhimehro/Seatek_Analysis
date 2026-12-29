@@ -445,6 +445,32 @@ process_sensor_files_batch <- function(files, data_dir) {
   )
 }
 
+# SECURITY: Reject every sensor file outside the validated data directory,
+# including paths that escape through ".." or symbolic links.
+validate_sensor_files_containment <- function(files, target_dir) {
+  if (!is.character(files)) {
+    stop("SECURITY: Path traversal detected. Sensor files must be character paths.")
+  }
+  root <- paste0(normalizePath(target_dir, winslash = "/"), "/")
+  for (file in files) {
+    if (is.na(file) || !nzchar(file)) {
+      stop("SECURITY: Path traversal detected. Invalid sensor file path.")
+    }
+    resolved <- normalizePath(file, winslash = "/", mustWork = FALSE)
+    if (is.na(resolved) || !startsWith(resolved, root)) {
+      stop(paste(
+        "SECURITY: Path traversal detected.",
+        "Every sensor file must be within the validated data directory."
+      ))
+    }
+    # Missing paths and dangling symlinks cannot be canonicalized reliably.
+    if (!file.exists(file)) {
+      stop(sprintf("Invalid file: %s", file))
+    }
+  }
+  files
+}
+
 # Resolve input files and output directory for batch processing
 resolve_sensor_inputs <- function(sensor_files = NULL, data_dir = NULL) {
   if (is.null(sensor_files)) {
@@ -453,6 +479,7 @@ resolve_sensor_inputs <- function(sensor_files = NULL, data_dir = NULL) {
     }
     target_dir <- auto_detect_data_dir(data_dir)
     files <- find_sensor_files(target_dir)
+    files <- validate_sensor_files_containment(files, target_dir)
     return(list(files = files, data_dir = target_dir))
   }
 
@@ -465,14 +492,20 @@ resolve_sensor_inputs <- function(sensor_files = NULL, data_dir = NULL) {
       !endsWith(sensor_files[1], ".txt")) {
     target_dir <- auto_detect_data_dir(sensor_files[1])
     files <- find_sensor_files(target_dir)
+    files <- validate_sensor_files_containment(files, target_dir)
     return(list(files = files, data_dir = target_dir))
   }
 
-  # If explicit vector of files is provided, enforce workspace containment on target_dir
+  if (!is.character(sensor_files) || anyNA(sensor_files) || any(!nzchar(sensor_files))) {
+    stop("SECURITY: Path traversal detected. Invalid sensor file path.")
+  }
+
+  # Enforce containment on every explicit file, not only the first file.
   raw_dir <- if (!is.null(data_dir)) data_dir else dirname(sensor_files[1])
   target_dir <- auto_detect_data_dir(raw_dir)
+  files <- validate_sensor_files_containment(sensor_files, target_dir)
 
-  list(files = sensor_files, data_dir = target_dir)
+  list(files = files, data_dir = target_dir)
 }
 
 # Process all sensor files: export raw, compute metrics
@@ -929,7 +962,7 @@ normalize_summary_workbook_filename <- function(summary_filename) {
 execute_pipeline <- function(data_dir,
                              summary_filename = "Seatek_Summary.xlsx") {
   summary_filename <- normalize_summary_workbook_filename(summary_filename)
-  results <- process_all_data(data_dir)
+  results <- process_all_data(data_dir = data_dir)
   summary_out <- file.path(data_dir, summary_filename)
   dump_summary_excel(results, summary_out)
   message("Processing complete.")

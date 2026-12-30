@@ -135,12 +135,9 @@ def _sanitize_dataframe_for_export(frame):
 
 
 def _is_zero_or_nan_std(std, col=None) -> bool:
-    """
-    Return True for constant series or a zero/NaN numeric standard deviation.
-
-    Handles Python int/float as well as NumPy/pandas scalar types (e.g.
-    np.float32) while leaving non-numeric mocks unaffected.
-    """
+    """Return True for constant series or a zero/NaN numeric standard deviation."""
+    # Handles Python int/float as well as NumPy/pandas scalar types (e.g.
+    # np.float32) while leaving non-numeric mocks unaffected.
     if isinstance(std, bool) or not isinstance(std, numbers.Real):
         return False
     value = float(std)

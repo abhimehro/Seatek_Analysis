@@ -1,5 +1,6 @@
 import os
 import sys
+import unittest
 from unittest.mock import MagicMock, patch
 
 # Add the current directory to sys.path so we can import outlier_analysis_series27
@@ -177,50 +178,53 @@ def test_detect_outliers_zscore_real():
     assert result.iloc[0]["Difference"] == 20
 
 
-@pytest.mark.skipif(
-    not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
-)
-def test_detect_outliers_zscore_constant_series():
-    """Zero/NaN std (float64, float32, single-row) must not flag every row."""
-    for dtype in ("float64", "float32"):
-        flat = pd.DataFrame({"Difference": pd.Series([1.0, 1.0, 1.0], dtype=dtype)})
-        result = detect_outliers(flat, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5)
-        assert result.empty
-        assert list(result.columns) == ["Difference"]
+class TestZscoreConstantSeries(unittest.TestCase):
+    """Regression tests for z-score detection on constant and near-constant data."""
 
-    single = pd.DataFrame({"Difference": [5.0]})
-    single_result = detect_outliers(
-        single, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5
+    @pytest.mark.skipif(
+        not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
     )
-    assert single_result.empty
+    def test_zscore_constant_series(self):
+        """Zero/NaN std (float64, float32, single-row) must not flag every row."""
+        for dtype in ("float64", "float32"):
+            flat = pd.DataFrame({"Difference": pd.Series([1.0, 1.0, 1.0], dtype=dtype)})
+            result = detect_outliers(flat, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5)
+            self.assertTrue(result.empty)
+            self.assertEqual(list(result.columns), ["Difference"])
+
+        single = pd.DataFrame({"Difference": [5.0]})
+        single_result = detect_outliers(
+            single, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5
+        )
+        self.assertTrue(single_result.empty)
 
 
-@pytest.mark.skipif(
-    not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
-)
-def test_detect_outliers_zscore_fractional_constant_series():
-    """Rounding error must not turn a fractional constant series into outliers."""
-    flat = pd.DataFrame({"Difference": [0.1] * 7})
-    with_missing = pd.concat(
-        [flat, pd.DataFrame({"Difference": [float("nan")]})], ignore_index=True
+    @pytest.mark.skipif(
+        not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
     )
-    for frame in (flat, with_missing):
-        for threshold in (0.0, 0.5, 3.0):
-            result = detect_outliers(
-                frame, "zscore", abs_thr=0.1, z_thr=threshold, iqr_fac=1.5
-            )
-            assert result.empty
-            assert list(result.columns) == ["Difference"]
+    def test_zscore_fractional_constant(self):
+        """Rounding error must not turn a fractional constant series into outliers."""
+        flat = pd.DataFrame({"Difference": [0.1] * 7})
+        with_missing = pd.concat(
+            [flat, pd.DataFrame({"Difference": [float("nan")]})], ignore_index=True
+        )
+        for frame in (flat, with_missing):
+            for threshold in (0.0, 0.5, 3.0):
+                result = detect_outliers(
+                    frame, "zscore", abs_thr=0.1, z_thr=threshold, iqr_fac=1.5
+                )
+                self.assertTrue(result.empty)
+                self.assertEqual(list(result.columns), ["Difference"])
 
 
-@pytest.mark.skipif(
-    not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
-)
-def test_detect_outliers_zscore_small_nonzero_std():
-    """A very small but nonzero standard deviation still detects outliers."""
-    df = pd.DataFrame({"Difference": [1e-14, 2e-14, 1e-14, 1e-14, 9e-14]})
-    result = detect_outliers(df, "zscore", abs_thr=0.1, z_thr=1.5, iqr_fac=1.5)
-    assert list(result.index) == [4]
+    @pytest.mark.skipif(
+        not HAS_PANDAS, reason="Pandas not available, using mocks for logic check"
+    )
+    def test_zscore_small_nonzero_std(self):
+        """A very small but nonzero standard deviation still detects outliers."""
+        frame = pd.DataFrame({"Difference": [1e-14, 2e-14, 1e-14, 1e-14, 9e-14]})
+        result = detect_outliers(frame, "zscore", abs_thr=0.1, z_thr=1.5, iqr_fac=1.5)
+        self.assertEqual(list(result.index), [4])
 
 
 @pytest.mark.skipif(
@@ -300,17 +304,20 @@ def test_detect_outliers_zscore_mock():
     mock_df.iloc.__getitem__.assert_not_called()
 
 
-def test_detect_outliers_zscore_mock_zero_std():
-    """Zero numeric std returns df.iloc[0:0] without running the mask filter."""
-    mock_df = MagicMock()
-    mock_col = MagicMock()
-    mock_df.__getitem__.return_value = mock_col
-    mock_col.std.return_value = 0.0
+class TestZscoreMockZeroStd(unittest.TestCase):
+    """Regression test for zero standard deviation with mocked data."""
 
-    result = detect_outliers(mock_df, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5)
+    def test_zscore_mock_zero_std(self):
+        """Zero numeric std returns df.iloc[0:0] without running the mask filter."""
+        mock_df = MagicMock()
+        mock_col = MagicMock()
+        mock_df.__getitem__.return_value = mock_col
+        mock_col.std.return_value = 0.0
 
-    assert result is mock_df.iloc.__getitem__.return_value
-    mock_df.iloc.__getitem__.assert_called_once_with(slice(0, 0, None))
+        result = detect_outliers(mock_df, "zscore", abs_thr=0.1, z_thr=3.0, iqr_fac=1.5)
+
+        self.assertIs(result, mock_df.iloc.__getitem__.return_value)
+        mock_df.iloc.__getitem__.assert_called_once_with(slice(0, 0, None))
 
 
 def test_detect_outliers_iqr_mock():

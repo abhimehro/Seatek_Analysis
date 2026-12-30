@@ -135,7 +135,8 @@ def _sanitize_dataframe_for_export(frame):
 
 
 def _is_zero_or_nan_std(std, col=None) -> bool:
-    """Return True for constant series or a zero/NaN numeric standard deviation.
+    """
+    Return True for constant series or a zero/NaN numeric standard deviation.
 
     Handles Python int/float as well as NumPy/pandas scalar types (e.g.
     np.float32) while leaving non-numeric mocks unaffected.
@@ -143,13 +144,13 @@ def _is_zero_or_nan_std(std, col=None) -> bool:
     if isinstance(std, bool) or not isinstance(std, numbers.Real):
         return False
     value = float(std)
+    if math.isnan(value) or math.isclose(value, 0.0):
+        return True
     # Check the values themselves: rounding can give a constant floating-point
     # series a tiny nonzero standard deviation.
-    return (
-        math.isnan(value)
-        or math.isclose(value, 0.0)
-        or (isinstance(col, pd.Series) and col.nunique(dropna=True) <= 1)
-    )
+    if col is not None and isinstance(col, pd.Series):
+        return col.nunique(dropna=True) <= 1
+    return False
 
 
 def detect_outliers(df, method, abs_thr, z_thr, iqr_fac):

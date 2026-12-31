@@ -78,7 +78,7 @@ test_that("run_pipeline captures warnings and dependency errors", {
   on.exit(unlink(data_dir, recursive = TRUE), add = TRUE)
 
   # Mock process_all_data to throw a warning and an error
-  assign("process_all_data", function(dir) {
+  assign("process_all_data", function(data_dir) {
     warning("This is a test warning")
     stop("could not find function 'test_func'")
   }, envir = environment(run_pipeline))
@@ -115,7 +115,7 @@ test_that("run_pipeline executes successfully with valid data", {
   on.exit(unlink(data_dir, recursive = TRUE), add = TRUE)
 
   # Mock the process and summary to do nothing but return empty
-  assign("process_all_data", function(dir) {
+  assign("process_all_data", function(data_dir) {
     return(list())
   }, envir = environment(run_pipeline))
 

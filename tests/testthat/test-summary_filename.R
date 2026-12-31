@@ -33,7 +33,7 @@ test_that("execute_pipeline uses normalized summary workbook basename", {
   on.exit(unlink(temp_dir, recursive = TRUE), add = TRUE)
 
   captured <- new.env(parent = emptyenv())
-  assign("process_all_data", function(dir) {
+  assign("process_all_data", function(data_dir) {
     list()
   }, envir = environment(execute_pipeline))
   assign("dump_summary_excel", function(res, out) {

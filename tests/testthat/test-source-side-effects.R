@@ -137,7 +137,7 @@ test_that("run_pipeline can write logs into a temporary directory", {
   dir.create(data_dir)
   temp_log <- file.path(temp_dir, "pipeline.log")
 
-  assign("process_all_data", function(dir) {
+  assign("process_all_data", function(data_dir) {
     list()
   }, envir = environment(run_pipeline))
   assign("dump_summary_excel", function(res, out) {

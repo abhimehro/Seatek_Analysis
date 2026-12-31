@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import argparse
 import logging
+import math
+import numbers
 import os
 import re
 import sys
@@ -132,6 +134,22 @@ def _sanitize_dataframe_for_export(frame):
     return frame
 
 
+def _is_zero_or_nan_std(std, col=None) -> bool:
+    """Return True for constant series or a zero/NaN numeric standard deviation."""
+    # Handles Python int/float as well as NumPy/pandas scalar types (e.g.
+    # np.float32) while leaving non-numeric mocks unaffected.
+    if isinstance(std, bool) or not isinstance(std, numbers.Real):
+        return False
+    value = float(std)
+    if math.isnan(value) or math.isclose(value, 0.0):
+        return True
+    # Check the values themselves: rounding can give a constant floating-point
+    # series a tiny nonzero standard deviation.
+    if col is not None and isinstance(col, pd.Series):
+        return col.nunique(dropna=True) <= 1
+    return False
+
+
 def detect_outliers(df, method, abs_thr, z_thr, iqr_fac):
     """Detects outliers in a DataFrame based on a specified method.
 
@@ -155,7 +173,13 @@ def detect_outliers(df, method, abs_thr, z_thr, iqr_fac):
     if method == "abs":
         return df[col.abs() >= abs_thr]
     if method == "zscore":
-        return df[(col - col.mean()).abs() >= z_thr * col.std()]
+        # A constant or single-row series has zero/NaN std; 0 >= 0 would flag
+        # every row as an outlier, so return an empty frame preserving schema.
+        centered = (col - col.mean()).abs()
+        std = col.std()
+        if _is_zero_or_nan_std(std, col):
+            return df.iloc[0:0]
+        return df[centered >= z_thr * std]
     if method == "iqr":
         q1, q3 = col.quantile([0.25, 0.75])
         iqr = q3 - q1
